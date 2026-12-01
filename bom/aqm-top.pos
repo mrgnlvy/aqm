@@ -1,0 +1,60 @@
+### Footprint positions - created on 2026-08-06T20:20:39-0700 ###
+### Printed by KiCad version 9.0.8
+## Unit = mm, Angle = deg.
+## Side : top
+# Ref     Val                      Package                                        PosX       PosY       Rot  Side
+AE1       Antenna                  2.4GHz-meander-antenna-v2                  143.8000  -122.4750    0.0000  top
+C1        15pF                     Capacitor_0402_1005M-nosilk                150.1750  -120.5750    0.0000  top
+C2        15pF                     Capacitor_0402_1005M-nosilk                150.2000  -116.6750  180.0000  top
+C3        0.8pF                    Capacitor_0402_1005M-nosilk                145.2300  -118.4000    0.0000  top
+C4        0.5pF                    Capacitor_0402_1005M-nosilk                144.3500  -121.3750  180.0000  top
+C5        100nF                    Capacitor_0402_1005M-nosilk                146.6000  -109.1550  -90.0000  top
+C6        4.7uF                    Capacitor_0402_1005M-nosilk                140.2000  -106.6500  180.0000  top
+C7        100nF                    Capacitor_0402_1005M-nosilk                139.1250  -114.3500  180.0000  top
+C8        100nF                    Capacitor_0402_1005M-nosilk                139.0750  -116.8000  180.0000  top
+C9        1nF                      Capacitor_0402_1005M-nosilk                142.2500  -119.8500   90.0000  top
+C10       4.7uF                    Capacitor_0402_1005M-nosilk                135.1900   -87.6400    0.0000  top
+C11       100pF                    Capacitor_0402_1005M-nosilk                148.4500  -119.8250   90.0000  top
+C12       100nF                    Capacitor_0402_1005M-nosilk                148.4250  -115.1500  -90.0000  top
+C13       100nF                    Capacitor_0402_1005M-nosilk                152.0750  -108.3925  -90.0000  top
+C14       1uF                      Capacitor_0402_1005M-nosilk                147.2750  -107.2500  -90.0000  top
+C15       1uF                      Capacitor_0402_1005M-nosilk                149.3750  -112.4500  -90.0000  top
+C16       47nF                     Capacitor_0402_1005M-nosilk                148.3500  -112.4500  -90.0000  top
+C17       15pF                     Capacitor_0402_1005M-nosilk                144.3750  -106.9500  180.0000  top
+C18       15pF                     Capacitor_0402_1005M-nosilk                143.4000  -108.9500   90.0000  top
+C19       4.7Uf                    Capacitor_0402_1005M-nosilk                140.2000  -107.6750    0.0000  top
+C20       4.7uF                    Capacitor_0402_1005M-nosilk                138.7000  -110.2750    0.0000  top
+C21       4.7uF                    Capacitor_0402_1005M-nosilk                138.7000  -111.3250  180.0000  top
+C22       1.5pF                    Capacitor_0402_1005M-nosilk                144.3250  -123.4750    0.0000  top
+C27       1uF                      Capacitor_0402_1005M-nosilk                141.7112   -90.7335  180.0000  top
+C30       1uF                      Capacitor_0402_1005M-nosilk                142.4625   -81.6000    0.0000  top
+C31       4.7uF                    Capacitor_0402_1005M-nosilk                140.5125   -85.6000  -90.0000  top
+C32       4.7uF                    Capacitor_0402_1005M-nosilk                136.0900   -84.4700   90.0000  top
+C34       10uF                     Capacitor_0603_1608M-nosilk                134.4400   -82.4150  180.0000  top
+D1        PMEG4010CEJ              D_SOD-323F-nosilk                          142.8875   -79.6250  180.0000  top
+D3        BLUE                     LED_0603_1608Metric-nosilk                 137.2250  -113.9375  -90.0000  top
+D4        ORANGE                   LED_0603_1608Metric-nosilk                 144.5500   -88.4500  -90.0000  top
+F2        Polyfuse_Small           Fuse_0402_1005Metric                       143.9375   -81.5750  -90.0000  top
+J1        USB_C_Receptacle_USB2.0  USB-C_C168688                              138.2750   -70.1500    0.0000  top
+L1        4.7nH                    Inductor_0402_1005M-nosilk                 144.7900  -119.8600   90.0000  top
+L2        10uH                     Inductor_0603_1608M-nosilk                 149.8000  -110.7000  180.0000  top
+L3        15nH                     Inductor_0402_1005M-nosilk                 151.8500  -111.2250   90.0000  top
+L4        10uH                     Inductor_0603_1608M-nosilk                 140.1750  -108.9750  180.0000  top
+R1        0R                       Resistor_0402_1005M-nosilk                 144.3250  -122.4250    0.0000  top
+R2        3.9K                     Resistor_0402_1005M-nosilk                 140.6375   -82.1000   90.0000  top
+R3        10K                      Resistor_0402_1005M-nosilk                 139.5375   -82.1000  -90.0000  top
+R4        10K                      Resistor_0402_1005M-nosilk                 143.2500   -88.3500   90.0000  top
+R5        10K                      Resistor_0402_1005M-nosilk                 139.4750   -84.1000  180.0000  top
+R6        1.5k                     Resistor_0402_1005M-nosilk                 137.1400  -111.4481   90.0000  top
+R7        2M                       Resistor_0402_1005M-nosilk                 132.3650   -82.2000   90.0000  top
+R9        5.1k                     Resistor_0402_1005M-nosilk                 139.8500   -78.5250  -90.0000  top
+R10       5.1k                     Resistor_0402_1005M-nosilk                 136.5250   -78.6750  -90.0000  top
+U1        nRF52840                 AQFN-73-1EP_7x7mm_P0.5mm_NRF52840-custom   143.9750  -114.0500  -90.0000  top
+U2        XC6220B331MR             SOT-23-5                                   133.7400   -85.1650  -90.0000  top
+U3        SCD41-D-R1               SCD41-D-R1_SEN                             139.8862   -96.9335  180.0000  top
+U6        BQ24075RGT               VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm       143.1750   -84.7250    0.0000  top
+U7        ESDR0502NMUTAG           UDFN-6_1.2x1.0mm_P0.4mm                    137.9750   -80.4500   90.0000  top
+U8        MAX17048                 TDFN-8-1EP_2x2mm_P0.5mm_EP0.8x1.2mm        149.8750  -108.2925  180.0000  top
+Y1        32MHz                    Crystal_SMD_2016-4Pin_2.0x1.6mm            150.3250  -118.6250   90.0000  top
+Y2        32.768kHz                Crystal_SMD_2012-2Pin_2.0x1.2mm            144.8500  -108.8250   90.0000  top
+## End

@@ -1,0 +1,12 @@
+### Footprint positions - created on 2026-08-06T20:20:39-0700 ###
+### Printed by KiCad version 9.0.8
+## Unit = mm, Angle = deg.
+## Side : bottom
+# Ref     Val         Package                                                   PosX       PosY       Rot  Side
+C23       1uF         Capacitor_0402_1005M-nosilk                           153.7500   -97.7500   90.0000  bottom
+C24       0.1uF       Capacitor_0402_1005M-nosilk                           148.8000   -98.6250   90.0000  bottom
+C26       0.1uF       Capacitor_0402_1005M-nosilk                           151.4200   -93.8250  180.0000  bottom
+U4        BMV080      FPC_0.3mm-13_molex_503566-1302                        129.0400  -112.6550    0.0000  bottom
+U5        SHT4x       Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad   151.4000   -92.0500  -90.0000  bottom
+U9        SGP40-D-R4  SGP40_SEN                                             151.2750   -98.2750    0.0000  bottom
+## End

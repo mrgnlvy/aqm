@@ -1,0 +1,24 @@
+/*
+ * AQM air-quality keychain - pin control
+ */
+
+&pinctrl {
+	i2c0_default: i2c0_default {
+		group1 {
+			psels = <NRF_PSEL(TWIM_SCL, 0, 19)>,
+				<NRF_PSEL(TWIM_SDA, 0, 23)>;
+			/* Rev 1 has no external I2C pull-ups: use the internal
+			 * ~13 kOhm ones (fine for 100 kHz on a short bus).
+			 */
+			bias-pull-up;
+		};
+	};
+
+	i2c0_sleep: i2c0_sleep {
+		group1 {
+			psels = <NRF_PSEL(TWIM_SCL, 0, 19)>,
+				<NRF_PSEL(TWIM_SDA, 0, 23)>;
+			low-power-enable;
+		};
+	};
+};

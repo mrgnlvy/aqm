@@ -1,0 +1,9 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "mikoto")(type "KiCad")(uri "${KIPRJMOD}/lib/mikoto.kicad_sym")(options "")(descr ""))
+  (lib (name "BMV080")(type "KiCad")(uri "${KIPRJMOD}/lib/BMV080.kicad_sym")(options "")(descr ""))
+  (lib (name "SGP40")(type "KiCad")(uri "${KIPRJMOD}/lib/2026-06-27_04-32-06.kicad_sym")(options "")(descr ""))
+  (lib (name "SCD41")(type "KiCad")(uri "${KIPRJMOD}/lib/2026-06-28_00-06-35.kicad_sym")(options "")(descr ""))
+  (lib (name "TS-1088-AR02016")(type "KiCad")(uri "${KIPRJMOD}/lib/TS-1088-AR02016.kicad_sym")(options "")(descr ""))
+  (lib (name "my_lib")(type "KiCad")(uri "${KIPRJMOD}/lib/my_lib.kicad_sym")(options "")(descr ""))
+)

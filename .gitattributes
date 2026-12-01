@@ -1,0 +1,13 @@
+# Keep files byte-for-byte as they are, except scripts whose line endings matter.
+android/gradlew      text eol=lf
+firmware/**/*.sh     text eol=lf
+*.bat                text eol=crlf
+
+*.uf2   binary
+*.apk   binary
+*.zip   binary
+*.jar   binary
+*.step  binary
+*.ttf   binary
+*.png   binary
+*.jpg   binary

@@ -1,0 +1,17 @@
+# AQM air-quality keychain
+
+if BOARD_AQM
+
+config HW_STACK_PROTECTION
+	default ARCH_HAS_STACK_PROTECTION
+
+# No UART is broken out: use USB CDC ACM as the console/shell/log backend.
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+config CDC_ACM_SERIAL_MANUFACTURER_STRING
+	default "AQM"
+
+config CDC_ACM_SERIAL_PRODUCT_STRING
+	default "AQM air-quality keychain"
+
+endif # BOARD_AQM

@@ -1,0 +1,7 @@
+Ref,Val,Package,PosX,PosY,Rot,Side
+"C23","1uF","Capacitor_0402_1005M-nosilk",153.750000,-97.750000,90.000000,bottom
+"C24","0.1uF","Capacitor_0402_1005M-nosilk",148.800000,-98.625000,90.000000,bottom
+"C26","0.1uF","Capacitor_0402_1005M-nosilk",151.420000,-93.825000,180.000000,bottom
+"U4","BMV080","FPC_0.3mm-13_molex_503566-1302",129.040000,-112.655000,0.000000,bottom
+"U5","SHT4x","Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad",151.400000,-92.050000,-90.000000,bottom
+"U9","SGP40-D-R4","SGP40_SEN",151.275000,-98.275000,0.000000,bottom

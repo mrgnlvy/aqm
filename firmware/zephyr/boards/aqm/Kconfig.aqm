@@ -1,0 +1,4 @@
+# AQM air-quality keychain
+
+config BOARD_AQM
+	select SOC_NRF52840_QIAA

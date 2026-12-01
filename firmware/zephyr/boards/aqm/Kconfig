@@ -1,0 +1,4 @@
+# AQM air-quality keychain
+
+config BOARD_AQM
+	select BOARD_EARLY_INIT_HOOK

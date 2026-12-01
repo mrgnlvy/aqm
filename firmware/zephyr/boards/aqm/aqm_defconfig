@@ -1,0 +1,16 @@
+# AQM air-quality keychain - board defaults
+
+CONFIG_ARM_MPU=y
+CONFIG_GPIO=y
+
+# The ADM840BOOT UF2 bootloader + S140 6.1.1 SoftDevice own 0x0-0x25FFF,
+# so link into the devicetree code partition at 0x26000 and emit a .uf2.
+CONFIG_USE_DT_CODE_PARTITION=y
+CONFIG_BUILD_OUTPUT_UF2=y
+
+# 32.768 kHz from the internal RC (calibrated against HFXO) for bring-up.
+# Y2 (LFXO) has not been verified on this board yet; switch to
+# CONFIG_CLOCK_CONTROL_NRF_K32SRC_XTAL=y once it has.
+CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC=y
+
+# Console/shell/logs: USB CDC ACM (see Kconfig.defconfig).

@@ -1,0 +1,5 @@
+(version 1)
+(rule "Prevent Via in SMD Pad"
+    (constraint physical_clearance (min 0.15mm))
+    (condition "A.Type == 'Via' && B.Type == 'Pad' && B.Pad_Type == 'SMD'")
+)

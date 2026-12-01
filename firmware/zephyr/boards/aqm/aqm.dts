@@ -1,0 +1,170 @@
+/*
+ * AQM air-quality keychain (rev 1) - nRF52840 aQFN73
+ *
+ * Pin map from production/netlist.ipc:
+ *   P0.15  BLUE_LED      -> D3 anode, R6 1k5 to GND (active high)
+ *   P0.31  POWER_SW      -> button to GND + C28 100 nF, no external pull-up
+ *   P0.13  PPH_VCC_CTRL  -> XC6220 EN, R7 2M pull-down (3.3 V sensor rail)
+ *   P0.19  SCL, P0.23 SDA -> SCD41, SHT4x, SGP40, MAX17048, BMV080 (FPC)
+ *                            NOTE: no I2C pull-up resistors on the board
+ *   P0.26  CHARGE_CTRL_1, P1.15 CHARGE_CTRL_2 -> BQ24075 ISET resistors
+ *   P0.18  RESET (pad only, no button)
+ *
+ * Power: high-voltage mode (VDDH = BQ24075 OUT, VDD_NRF = REG0 output).
+ * board.c makes sure UICR.REGOUT0 = 3.3 V.
+ */
+
+/dts-v1/;
+#include <nordic/nrf52840_qiaa.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "aqm-pinctrl.dtsi"
+
+/ {
+	model = "AQM air-quality keychain";
+	compatible = "aqm,aqm";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &code_partition;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		blue_led: led_0 {
+			gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+			label = "Blue status LED";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		power_sw: button_0 {
+			gpios = <&gpio0 31 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "POWER_SW";
+			zephyr,code = <INPUT_KEY_POWER>;
+		};
+	};
+
+	/* 3.3 V sensor rail (SCD41, BMV080 connector). Off unless enabled. */
+	pph_vcc: pph-vcc-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "PPH_VCC";
+		enable-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+		regulator-boot-off;
+		startup-delay-us = <1000>;
+	};
+
+	aliases {
+		led0 = &blue_led;
+		sw0 = &power_sw;
+	};
+};
+
+/* USB device controller. No UART on rev 1: console, shell and logs go over
+ * USB CDC ACM (cdc_acm_serial.dtsi, included at the end of this file).
+ */
+zephyr_udc0: &usbd {
+	compatible = "nordic,nrf-usbd";
+	status = "okay";
+};
+
+&gpiote {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+	/* POWER_SW edges via SENSE/PORT instead of a GPIOTE IN channel:
+	 * no extra idle current, and the same mechanism wakes System OFF.
+	 */
+	sense-edge-mask = <0x80000000>;
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/* Sensor bus. SHT4x, SGP40 and MAX17048 are always powered and SCD41 and the
+ * BMV080 sit on PPH_VCC, but on rev 1 the unpowered SCD41 holds the bus low:
+ * nothing answers unless PPH_VCC is on. Pins go to their sleep state whenever
+ * the rail is off.
+ */
+&i2c0 {
+	compatible = "nordic,nrf-twim";
+	status = "okay";
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-1 = <&i2c0_sleep>;
+	pinctrl-names = "default", "sleep";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+
+	/* zephyr,deferred-init: rev 1's bus only works with PPH_VCC on, so the
+	 * app starts these drivers after switching the rail on.
+	 */
+	max17048: max17048@36 {
+		compatible = "maxim,max17048";
+		reg = <0x36>;
+		zephyr,deferred-init;
+	};
+
+	sht4x: sht4x@44 {
+		compatible = "sensirion,sht4x";
+		reg = <0x44>;
+		repeatability = <2>;
+		zephyr,deferred-init;
+	};
+
+	sgp40: sgp40@59 {
+		compatible = "sensirion,sgp40";
+		reg = <0x59>;
+		zephyr,deferred-init;
+	};
+
+	scd41: scd41@62 {
+		compatible = "sensirion,scd41";
+		reg = <0x62>;
+		mode = <2>; /* single shot: one CO2 reading per fetch (~5 s) */
+		zephyr,deferred-init;
+	};
+};
+
+&flash0 {
+	/*
+	 * Layout fixed by the ADM840BOOT bootloader (Adafruit 0.11.0, S140 6.1.1):
+	 *   0x00000 MBR + S140 SoftDevice      152 KB  (not used by Zephyr)
+	 *   0x26000 application                784 KB  (UF2 writes stop at 0xEA000)
+	 *   0xEA000 app data, kept by the bootloader  40 KB
+	 *   0xF4000 UF2 bootloader + settings   48 KB
+	 */
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		sd_partition: partition@0 {
+			label = "mbr-softdevice";
+			reg = <0x00000000 0x00026000>;
+			read-only;
+		};
+
+		code_partition: partition@26000 {
+			label = "code";
+			reg = <0x00026000 0x000c4000>;
+		};
+
+		storage_partition: partition@ea000 {
+			label = "storage";
+			reg = <0x000ea000 0x0000a000>;
+		};
+
+		boot_partition: partition@f4000 {
+			label = "uf2-bootloader";
+			reg = <0x000f4000 0x0000c000>;
+			read-only;
+		};
+	};
+};
+
+#include <../boards/common/usb/cdc_acm_serial.dtsi>
