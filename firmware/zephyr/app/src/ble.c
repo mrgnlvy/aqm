@@ -23,6 +23,8 @@
 #include "aqm.h"
 #include "aqm_ble_protocol.h"
 #include "ble.h"
+#include "pm.h"
+#include "pm_proto.h"
 #include "sensors.h"
 
 LOG_MODULE_REGISTER(aqm_ble, LOG_LEVEL_INF);
@@ -108,6 +110,20 @@ static void pack_meas(uint8_t out[AQM_MEAS_LEN], const struct aqm_sample *s, boo
 	out[1] = flags;
 }
 
+#if defined(CONFIG_AQM_BMV080)
+static void pack_pm(uint8_t out[AQM_PM_LEN], bool is_new)
+{
+	struct aqm_pm pm;
+	k_spinlock_key_t key = k_spin_lock(&time_lock);
+	bool synced = time_synced;
+	int64_t off = unix_offset_ms;
+
+	k_spin_unlock(&time_lock, key);
+	pm_get(&pm);
+	pm_pack(out, &pm, pm_get_interval(), is_new, k_uptime_get(), synced, off);
+}
+#endif
+
 static void pack_status(uint8_t out[AQM_STATUS_LEN])
 {
 	struct aqm_sample s;
@@ -133,6 +149,9 @@ static void pack_status(uint8_t out[AQM_STATUS_LEN])
 
 	out[0] = AQM_PROTO_VERSION;
 	out[1] = have ? s.sensors_ok : 0;
+	if (IS_ENABLED(CONFIG_AQM_BMV080) && pm_sensor_ok()) {
+		out[1] |= AQM_SENSOR_BMV080;
+	}
 	out[2] = (have && (s.valid & AQM_MEAS_F_BATT_VALID)) ? s.batt_pct : 0xFF;
 	out[3] = flags;
 	sys_put_le32((uint32_t)(now / 1000), &out[4]);
@@ -141,12 +160,19 @@ static void pack_status(uint8_t out[AQM_STATUS_LEN])
 	sys_put_le16(co2_age, &out[14]);
 }
 
-static void pack_cfg(uint8_t out[AQM_CFG_LEN])
+/* With the BMV080: Config v2, which adds the particle interval */
+#define CFG_LEN     (IS_ENABLED(CONFIG_AQM_BMV080) ? AQM_CFG_LEN_V2 : AQM_CFG_LEN)
+#define CFG_VERSION (IS_ENABLED(CONFIG_AQM_BMV080) ? AQM_CFG_VERSION_2 : AQM_PROTO_VERSION)
+
+static void pack_cfg(uint8_t out[CFG_LEN])
 {
-	out[0] = AQM_PROTO_VERSION;
+	out[0] = CFG_VERSION;
 	out[1] = 0;
 	sys_put_le16((uint16_t)atomic_get(&meas_interval_s), &out[2]);
 	sys_put_le16(sensors_get_co2_interval(), &out[4]);
+	if (IS_ENABLED(CONFIG_AQM_BMV080)) {
+		sys_put_le16(pm_get_interval(), &out[6]);
+	}
 }
 
 /* ---- GATT ---------------------------------------------------------------- */
@@ -192,7 +218,7 @@ static ssize_t read_status(struct bt_conn *conn, const struct bt_gatt_attr *attr
 static ssize_t read_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
 			uint16_t len, uint16_t offset)
 {
-	uint8_t pkt[AQM_CFG_LEN];
+	uint8_t pkt[CFG_LEN];
 
 	pack_cfg(pkt);
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, pkt, sizeof(pkt));
@@ -209,14 +235,19 @@ static ssize_t write_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr, 
 	if (offset != 0) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
 	}
-	if (len != AQM_CFG_LEN) {
+	/* v1 writes stay welcome: they leave the particle interval alone */
+	bool v2 = IS_ENABLED(CONFIG_AQM_BMV080) && len == AQM_CFG_LEN_V2;
+
+	if (len != AQM_CFG_LEN && !v2) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 	}
 
 	uint16_t meas = sys_get_le16(&p[2]);
 	uint16_t co2 = sys_get_le16(&p[4]);
+	uint16_t pm = v2 ? sys_get_le16(&p[6]) : 0;
 
-	if (p[0] != AQM_PROTO_VERSION ||
+	if (p[0] != (v2 ? AQM_CFG_VERSION_2 : AQM_PROTO_VERSION) ||
+	    (v2 && !pm_interval_valid(pm)) ||
 	    meas < AQM_CFG_MEAS_INTERVAL_MIN || meas > AQM_CFG_MEAS_INTERVAL_MAX ||
 	    (co2 != 0 && (co2 < AQM_CFG_CO2_INTERVAL_MIN || co2 > AQM_CFG_CO2_INTERVAL_MAX))) {
 		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
@@ -225,6 +256,10 @@ static ssize_t write_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr, 
 	sensors_set_co2_interval(co2);
 	LOG_INF("config: measurement every %u s, CO2 every %u s%s", meas, co2,
 		co2 ? "" : " (off)");
+	if (v2) {
+		pm_set_interval(pm);
+		LOG_INF("config: particles every %u s%s", pm, pm ? "" : " (off)");
+	}
 	return len;
 }
 
@@ -264,11 +299,50 @@ static ssize_t write_ctrl(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		sensors_co2_now();
 		LOG_INF("CO2 measurement requested");
 		break;
+#if defined(CONFIG_AQM_BMV080)
+	case AQM_CP_PM_NOW:
+		if (len != 1) {
+			return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+		}
+		pm_now();
+		LOG_INF("particle measurement requested");
+		break;
+#endif
 	default:
 		return BT_GATT_ERR(AQM_ATT_ERR_UNKNOWN_OPCODE);
 	}
 	return len;
 }
+
+#if defined(CONFIG_AQM_BMV080)
+static struct bt_uuid_128 pm_uuid = BT_UUID_INIT_128(AQM_UUID_PM_VAL);
+static atomic_t pm_notify_on;
+
+static ssize_t read_pm(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+		       uint16_t len, uint16_t offset)
+{
+	uint8_t pkt[AQM_PM_LEN];
+
+	pack_pm(pkt, false);
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, pkt, sizeof(pkt));
+}
+
+static void pm_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+	atomic_set(&pm_notify_on, value == BT_GATT_CCC_NOTIFY);
+	LOG_INF("particle notifications %s", value == BT_GATT_CCC_NOTIFY ? "on" : "off");
+}
+
+/* Last in the service, so the older characteristics keep their handles */
+#define PM_CHARACTERISTIC                                                                          \
+	BT_GATT_CHARACTERISTIC(&pm_uuid.uuid, BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,             \
+			       BT_GATT_PERM_READ, read_pm, NULL, NULL),                            \
+	BT_GATT_CCC(pm_ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),                       \
+	BT_GATT_CUD("Particles", BT_GATT_PERM_READ),
+#else
+#define PM_CHARACTERISTIC
+#endif
 
 /* Attribute order matters: MEAS_VALUE_ATTR is the measurement value */
 BT_GATT_SERVICE_DEFINE(aqm_svc,
@@ -286,6 +360,7 @@ BT_GATT_SERVICE_DEFINE(aqm_svc,
 	BT_GATT_CHARACTERISTIC(&ctrl_uuid.uuid, BT_GATT_CHRC_WRITE, BT_GATT_PERM_WRITE,
 			       NULL, write_ctrl, NULL),
 	BT_GATT_CUD("Control point", BT_GATT_PERM_READ),
+	PM_CHARACTERISTIC
 );
 #define MEAS_VALUE_ATTR (&aqm_svc.attrs[2])
 
@@ -293,7 +368,7 @@ BT_GATT_SERVICE_DEFINE(aqm_svc,
  * stalled link can never hold up the sampler (the VOC algorithm needs its
  * samples exactly 1 s apart) or the system work queue (advertising).
  */
-#define TX_WQ_STACK_SIZE 1024
+#define TX_WQ_STACK_SIZE (IS_ENABLED(CONFIG_FPU) ? 1536 : 1024) /* bigger frames with FPU */
 #define TX_WQ_PRIORITY   K_PRIO_PREEMPT(6)
 K_THREAD_STACK_DEFINE(tx_wq_stack, TX_WQ_STACK_SIZE);
 static struct k_work_q tx_wq;
@@ -346,6 +421,34 @@ static void tx_work_handler(struct k_work *work)
 }
 
 static K_WORK_DEFINE(tx_work, tx_work_handler);
+
+#if defined(CONFIG_AQM_BMV080)
+static void pm_tx_handler(struct k_work *work)
+{
+	uint8_t pkt[AQM_PM_LEN];
+
+	ARG_UNUSED(work);
+	if (!atomic_get(&pm_notify_on)) {
+		return;
+	}
+	pack_pm(pkt, true);
+	int err = bt_gatt_notify_uuid(NULL, &pm_uuid.uuid, aqm_svc.attrs, pkt, sizeof(pkt));
+
+	if (err) {
+		LOG_DBG("particle notify failed (%d)", err);
+	}
+}
+
+static K_WORK_DEFINE(pm_tx_work, pm_tx_handler);
+
+/* Particle thread, after every reading: never blocks */
+static void on_pm(void)
+{
+	if (atomic_get(&bt_ready)) {
+		(void)k_work_submit_to_queue(&tx_wq, &pm_tx_work);
+	}
+}
+#endif
 
 /* Sampler thread, once per second: never blocks */
 static void on_sample(const struct aqm_sample *s)
@@ -481,6 +584,9 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	}
 	k_mutex_unlock(&conn_lock);
 	atomic_set(&notify_on, 0);
+#if defined(CONFIG_AQM_BMV080)
+	atomic_set(&pm_notify_on, 0);
+#endif
 	open_fast_window(); /* fast advertising again, so the phone reconnects quickly */
 	k_sem_give(&disconnected_sem);
 }
@@ -553,6 +659,9 @@ void ble_init(void)
 			   TX_WQ_PRIORITY, &(struct k_work_queue_config){.name = "aqm_ble_tx"});
 	bt_gatt_cb_register(&gatt_cb);
 	sensors_set_listener(on_sample);
+#if defined(CONFIG_AQM_BMV080)
+	pm_set_listener(on_pm);
+#endif
 
 	int err = bt_enable(bt_ready_cb);
 

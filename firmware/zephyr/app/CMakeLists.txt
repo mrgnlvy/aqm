@@ -32,3 +32,12 @@ target_sources(app PRIVATE
   # BSD-3-Clause, unmodified
   src/gas_index/sensirion_gas_index_algorithm.c
 )
+
+# BMV080 particle sensor: needs Bosch's SDK, which can't be redistributed.
+# Get it from Bosch, unpack it anywhere outside this repository, and add
+#   -DEXTRA_CONF_FILE=bmv080.conf -DBMV080_SDK_DIR=<folder with api/ in it>
+# to the build command above (paths relative to app/ or absolute).
+if(CONFIG_AQM_BMV080)
+  include(${CMAKE_CURRENT_LIST_DIR}/bmv080.cmake)
+  target_sources(app PRIVATE src/pm.c src/pm_proto.c)
+endif()

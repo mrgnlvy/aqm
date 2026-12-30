@@ -1,0 +1,25 @@
+# AQM firmware options
+
+menu "AQM"
+
+config AQM_BMV080
+	bool "BMV080 particle sensor (needs Bosch's BMV080 SDK)"
+	help
+	  Adds PM1/PM2.5/PM10 readings from a BMV080 on connector U4. Bosch's
+	  driver is a closed library that has to be downloaded from Bosch;
+	  point BMV080_SDK_DIR at it (see CMakeLists.txt).
+
+if AQM_BMV080
+
+config AQM_BMV080_STACK_SIZE
+	int "Particle thread stack size"
+	default 24576
+	help
+	  Bosch's datasheet asks for 11-19 kB depending on the platform.
+	  `aqm pm` shows how much was never used.
+
+endif
+
+endmenu
+
+source "Kconfig.zephyr"

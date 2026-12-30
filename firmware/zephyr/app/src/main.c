@@ -15,7 +15,9 @@
  *   dfu            reboot into the UF2 bootloader (ADM840BOOT drive)
  *   aqm status     state, USB power, sensors, BLE, reset reason, firmware
  *   aqm read       latest sample: T, RH, VOC index, CO2, battery
- *   aqm config [meas_s co2_s]  show / set the BLE notify and CO2 periods
+ *   aqm config [meas_s co2_s [pm_s]]  show / set the BLE notify, CO2 and
+ *                  particle periods
+ *   aqm pm [now]   BMV080 details / start a particle reading now
  *   aqm ble        Bluetooth name, address, advertising, connection
  *   aqm battery    MAX17048: battery voltage and state of charge
  *   aqm pph on|off sensor rail + I2C pins (on automatically while ON)
@@ -50,6 +52,8 @@
 #include "aqm.h"
 #include "aqm_ble_protocol.h"
 #include "ble.h"
+#include "pm.h"
+#include "pm_proto.h"
 #include "sensors.h"
 
 LOG_MODULE_REGISTER(aqm, LOG_LEVEL_INF);
@@ -359,6 +363,11 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "  %-12s %s", sensor_names[i],
 			    !have ? "no data yet" : (s.sensors_ok & BIT(i)) ? "ok" : "error");
 	}
+	if (IS_ENABLED(CONFIG_AQM_BMV080)) {
+		shell_print(sh, "  %-12s %s", "BMV080", pm_sensor_ok() ? "ok" : "error");
+	} else {
+		shell_print(sh, "  %-12s %s", "BMV080", "not supported by this build");
+	}
 	shell_print(sh, "I2C errors:   %u", sensors_i2c_errors());
 	ble_print_status(sh);
 	shell_print(sh, "reset reason: 0x%08x", boot_resetreas);
@@ -367,6 +376,45 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "uptime:       %lld ms", k_uptime_get());
 	return 0;
 }
+
+#if defined(CONFIG_AQM_BMV080)
+static void print_particles(const struct shell *sh)
+{
+	struct aqm_pm pm;
+
+	pm_get(&pm);
+	if (pm.valid) {
+		shell_print(sh, "PM1:          %u.%u ug/m3", pm.pm1 / 10, pm.pm1 % 10);
+		shell_print(sh, "PM2.5:        %u.%u ug/m3 (%lld s ago, every %u s)%s%s",
+			    pm.pm2_5 / 10, pm.pm2_5 % 10,
+			    (k_uptime_get() - pm.uptime_ms) / 1000, pm_get_interval(),
+			    pm.obstructed ? " OBSTRUCTED" : "",
+			    pm.out_of_range ? " OUT OF RANGE" : "");
+		shell_print(sh, "PM10:         %u.%u ug/m3", pm.pm10 / 10, pm.pm10 % 10);
+	} else {
+		shell_print(sh, "particles:    %s",
+			    pm.warming_up ? "measuring, first reading takes ~12 s"
+			    : !pm_sensor_ok() ? "- (BMV080 error)"
+					      : "none (off)");
+	}
+}
+
+static int cmd_pm(const struct shell *sh, size_t argc, char **argv)
+{
+	if (argc == 2) {
+		if (strcmp(argv[1], "now") != 0) {
+			shell_error(sh, "usage: aqm pm [now]");
+			return -EINVAL;
+		}
+		pm_now();
+		shell_print(sh, "particle reading requested (~12 s)");
+		return 0;
+	}
+	print_particles(sh);
+	pm_print_status(sh);
+	return 0;
+}
+#endif
 
 static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 {
@@ -413,24 +461,33 @@ static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 	} else {
 		shell_print(sh, "battery:      none (gauge reads %u mV)", s.batt_mv);
 	}
+#if defined(CONFIG_AQM_BMV080)
+	print_particles(sh);
+#endif
 	return 0;
 }
 
 static int cmd_config(const struct shell *sh, size_t argc, char **argv)
 {
-	if (argc == 3) {
-		char *end1, *end2;
+	if (argc == 3 || (IS_ENABLED(CONFIG_AQM_BMV080) && argc == 4)) {
+		char *end1, *end2, *end3 = "";
 		unsigned long meas = strtoul(argv[1], &end1, 10);
 		unsigned long co2 = strtoul(argv[2], &end2, 10);
+		unsigned long pm = argc == 4 ? strtoul(argv[3], &end3, 10) : 0;
 
-		if (*end1 || *end2 || meas < AQM_CFG_MEAS_INTERVAL_MIN ||
+		if (*end1 || *end2 || *end3 ||
+		    (IS_ENABLED(CONFIG_AQM_BMV080) && !pm_interval_valid(pm)) || meas < AQM_CFG_MEAS_INTERVAL_MIN ||
 		    meas > AQM_CFG_MEAS_INTERVAL_MAX ||
 		    (co2 != 0 && (co2 < AQM_CFG_CO2_INTERVAL_MIN || co2 > AQM_CFG_CO2_INTERVAL_MAX))) {
-			shell_error(sh, "usage: aqm config <meas_s 1..3600> <co2_s 0|10..3600>");
+			shell_error(sh, "usage: aqm config <meas_s 1..3600> <co2_s 0|10..3600>"
+				" [<pm_s 0|30..3600>, BMV080 builds]");
 			return -EINVAL;
 		}
 		ble_set_meas_interval((uint16_t)meas);
 		sensors_set_co2_interval((uint16_t)co2);
+		if (IS_ENABLED(CONFIG_AQM_BMV080) && argc == 4) {
+			pm_set_interval((uint16_t)pm);
+		}
 	} else if (argc != 1) {
 		shell_error(sh, "usage: aqm config [<meas_s> <co2_s>]");
 		return -EINVAL;
@@ -440,6 +497,10 @@ static int cmd_config(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "CO2 single shot:        every %u s", sensors_get_co2_interval());
 	} else {
 		shell_print(sh, "CO2 single shot:        off");
+	}
+	if (IS_ENABLED(CONFIG_AQM_BMV080)) {
+		shell_print(sh, "particles (BMV080):     %s%u s", pm_get_interval() ? "every " : "off, ",
+			    pm_get_interval());
 	}
 	return 0;
 }
@@ -500,8 +561,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(aqm_cmds,
 	SHELL_CMD(status, NULL, "Firmware, state, USB power, sensors, BLE, reset reason",
 		  cmd_status),
 	SHELL_CMD(read, NULL, "Latest sample: T, RH, VOC index, CO2, battery", cmd_read),
-	SHELL_CMD_ARG(config, NULL, "[<meas_s> <co2_s>] BLE notify and CO2 periods",
-		      cmd_config, 1, 2),
+	SHELL_CMD_ARG(config, NULL, "[<meas_s> <co2_s> [<pm_s>]] BLE notify, CO2 and particle periods",
+		      cmd_config, 1, 3),
+#if defined(CONFIG_AQM_BMV080)
+	SHELL_CMD_ARG(pm, NULL, "[now] BMV080 details / start a particle reading", cmd_pm, 1, 1),
+#endif
 	SHELL_CMD(ble, NULL, "Bluetooth name, address, advertising, connection", cmd_ble),
 	SHELL_CMD(battery, NULL, "MAX17048 battery voltage and state of charge", cmd_battery),
 	SHELL_CMD_ARG(pph, NULL, "Sensor rail + I2C pins: on|off", cmd_pph, 2, 0),

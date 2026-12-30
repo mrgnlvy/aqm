@@ -16,6 +16,8 @@
  *   Status         2df60003-...  read           16 bytes, see AQM_STATUS_*
  *   Config         2df60004-...  read, write     6 bytes, see AQM_CFG_*
  *   Control point  2df60005-...  write           opcode + params, see AQM_CP_*
+ *   Particles      2df60006-...  read, notify   20 bytes, see AQM_PM_*
+ *                                (only in firmware with BMV080 support)
  *
  * Bump AQM_PROTO_VERSION whenever a layout changes; a client should check
  * byte 0 of Measurement / Status / Config before decoding the rest.
@@ -23,6 +25,8 @@
 
 #ifndef AQM_BLE_PROTOCOL_H_
 #define AQM_BLE_PROTOCOL_H_
+
+#include <zephyr/sys/util_macro.h>
 
 #define AQM_PROTO_VERSION 1
 
@@ -113,17 +117,45 @@
 
 #define AQM_ATT_ERR_UNKNOWN_OPCODE 0x80
 
-/* ---- Reserved for the BMV080 (not implemented yet) ---------------------
- * Particles characteristic 2df60006-...: read, notify, 20 bytes
- *   u8 version, u8 flags (PM_VALID, PM_NEW, OBSTRUCTED, OUT_OF_RANGE,
- *   WARMING_UP, TIME_SYNCED), u16 seq, u32 timestamp, u16 PM1, u16 PM2.5,
- *   u16 PM10 (0.1 ug/m3 each), u16 age s, u16 period s, u16 reserved.
- * Status sensors-OK bit 4 = BMV080. Config v2 (8 bytes) adds u16
- * pm_interval_s at offset 6. Control point 0x03 = PM_NOW.
- * Final only once the BMV080 runs on the board; see the protocol doc.
+/* ---- BMV080 particle sensor --------------------------------------------
+ * Only in firmware built with CONFIG_AQM_BMV080. Clients: look for the
+ * Particles characteristic; without it this firmware has no particle support.
+ *
+ * Particles (read, notify), 20 bytes. Notified when a reading completes.
+ *  off size type  field
+ *   0   1   u8    version (= AQM_PROTO_VERSION)
+ *   1   1   u8    flags, AQM_PM_F_*
+ *   2   2   u16   sequence number (+1 per reading, wraps)
+ *   4   4   u32   time the reading completed, s (like Measurement)
+ *   8   2   u16   PM1, 0.1 ug/m3
+ *  10   2   u16   PM2.5, 0.1 ug/m3
+ *  12   2   u16   PM10, 0.1 ug/m3
+ *  14   2   u16   age of the reading, s
+ *  16   2   u16   period between readings, s (0 = off)
+ *  18   2   u16   reserved
+ *
+ * Config v2 (version byte 2, 8 bytes) = v1 plus u16 pm_interval_s at offset
+ * 6: 0 = off, else 30..3600. Reads return v2; 6-byte v1 writes still work
+ * and leave the particle interval alone.
  */
 #define AQM_UUID_PM_VAL      AQM_UUID(0x0006)
-#define AQM_SENSOR_BMV080    BIT(4)
-#define AQM_CP_PM_NOW        0x03
+#define AQM_SENSOR_BMV080    BIT(4) /* Status, sensors OK */
+#define AQM_CP_PM_NOW        0x03   /* start a particle reading now (1 byte) */
+
+#define AQM_PM_LEN 20
+
+#define AQM_PM_F_VALID        BIT(0) /* a reading exists */
+#define AQM_PM_F_NEW          BIT(1) /* set in the notification of a new reading */
+#define AQM_PM_F_OBSTRUCTED   BIT(2) /* something is in front of the optics */
+#define AQM_PM_F_OUT_OF_RANGE BIT(3) /* PM2.5 outside 0..1000 ug/m3 */
+#define AQM_PM_F_WARMING_UP   BIT(4) /* measuring, first reading still to come */
+#define AQM_PM_F_TIME_SYNCED  BIT(5) /* timestamp is Unix time */
+
+#define AQM_CFG_VERSION_2 2
+#define AQM_CFG_LEN_V2    8
+
+#define AQM_CFG_PM_INTERVAL_MIN 30
+#define AQM_CFG_PM_INTERVAL_MAX 3600
+#define AQM_CFG_PM_INTERVAL_DEF 300 /* ~2.3 mA average (68 mA for ~10 s) */
 
 #endif /* AQM_BLE_PROTOCOL_H_ */

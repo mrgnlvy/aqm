@@ -12,7 +12,7 @@ A keychain-sized air-quality monitor built around a Nordic **nRF52840**. It meas
 | Sensirion SCD41 | CO₂ (photoacoustic NDIR), single-shot every 5 min |
 | Sensirion SGP40 | VOC index (Sensirion's gas index algorithm runs on the nRF) |
 | Sensirion SHT4x | Temperature and relative humidity |
-| Bosch BMV080 (connector, not fitted yet) | PM1 / PM2.5 / PM10 |
+| Bosch BMV080 (optional, needs Bosch's SDK to build) | PM1 / PM2.5 / PM10 |
 | Maxim MAX17048 | Li-ion fuel gauge |
 | TI BQ24075 | USB-C Li-ion charger and power path |
 | Torex XC6220 | Switched 3.3 V rail for the CO₂ and particle sensors |
@@ -35,14 +35,14 @@ docs/                                     BLE protocol, power budget, hardware n
 
 ## Firmware
 
-Zephyr 4.4 (nRF Connect SDK v3.4.1), app version **0.5.1**.
+Zephyr 4.4 (nRF Connect SDK v3.4.1), app version **0.6.0**.
 
 - Samples every second: SHT4x, then the SGP40 low-power sequence feeding Sensirion's VOC gas-index algorithm (fixed-point port). The SCD41 takes a single-shot reading every 5 min (the first one after power-up is discarded). The fuel gauge is read every 10 s.
 - BLE peripheral with Device Information, Battery and a custom AQM service (live measurements, status, settings, commands). See [docs/ble-protocol.md](docs/ble-protocol.md).
 - Power: on battery, "off" is nRF System OFF; on USB power it's a standby with the USB shell still available.
 - USB serial shell (`aqm status`, `aqm read`, `aqm config`, `aqm ble`, `aqm battery`, `dfu`, …).
 
-**Flashing** (no programmer needed): the board runs the Adafruit nRF52 UF2 bootloader with SoftDevice S140 6.1.1, and the app is linked at `0x26000`. Hold the button for 5 s (or run `dfu` in the USB shell) and the board appears as a USB drive called `ADM840BOOT`. Drag `firmware/zephyr/aqm_zephyr_ble.uf2` onto it. Any firmware fault also drops back into the bootloader.
+**Flashing** (no programmer needed): the board runs the Adafruit nRF52 UF2 bootloader with SoftDevice S140 6.1.1, and the app is linked at `0x26000`. Hold the button for 5 s (or run `dfu` in the USB shell) and the board appears as a USB drive called `ADM840BOOT`. Drag `firmware/zephyr/aqm_zephyr_ble.uf2` onto it. That prebuilt file is version 0.5.1, without particle support: a build with BMV080 support contains Bosch's library, so it isn't published here. Build it yourself as described in [docs/bmv080-plan.md](docs/bmv080-plan.md). Any firmware fault also drops back into the bootloader.
 
 **Building:**
 

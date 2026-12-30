@@ -1,6 +1,16 @@
 # BMV080 (particulate matter) integration plan
 
-The Bosch BMV080 isn't fitted yet. This is what to check when it is, and how it slots into the firmware, BLE protocol and app.
+**Status (firmware 0.6.0):** implemented in `firmware/zephyr/app/src/pm.c`; it gives real readings on a rev 1 board (sensor at 0x54). PS high = I²C is confirmed by the datasheet (section 4.4.1.1).
+
+Building it needs Bosch's BMV080 SDK (tested with 11.2.0). Its licence doesn't allow passing the SDK on, so it is not in this repository and never should be. Download it from Bosch, unpack it outside the repository, then from `firmware/zephyr`:
+
+    west build -b aqm/nrf52840 app -- -DBOARD_ROOT=.. -DEXTRA_CONF_FILE=bmv080.conf -DBMV080_SDK_DIR=<absolute path to the SDK>
+
+Without those last two options the firmware builds as before, with no particle support. Tests that need neither the sensor nor the SDK: `west build -b native_sim/native/64 app/tests/pm -d build-test -t run`.
+
+On the board, `aqm read` shows the readings and `aqm pm` the driver version, errors, largest I²C transfers and stack headroom.
+
+The rest of this page is the original plan.
 
 ## Connector U4 vs the BMV080's 13-pin flex
 

@@ -1,6 +1,6 @@
 # AQM BLE protocol v1
 
-Firmware 0.5.x. The source of truth is [`firmware/zephyr/app/src/aqm_ble_protocol.h`](../firmware/zephyr/app/src/aqm_ble_protocol.h); the Android app mirrors it in `android/app/src/main/java/com/aqm/app/protocol/AqmProtocol.kt`.
+Firmware 0.5.x and 0.6.x. The source of truth is [`firmware/zephyr/app/src/aqm_ble_protocol.h`](../firmware/zephyr/app/src/aqm_ble_protocol.h); the Android app mirrors it in `android/app/src/main/java/com/aqm/app/protocol/AqmProtocol.kt`.
 
 All multi-byte fields are little-endian. Every value is at most 20 bytes, so everything works at the default ATT MTU of 23 without an MTU exchange. No pairing is needed.
 
@@ -17,9 +17,9 @@ All multi-byte fields are little-endian. Every value is at most 20 bytes, so eve
 | --- | --- | --- | --- |
 | Measurement | `2df60002-…` | read, notify | 20 |
 | Status | `2df60003-…` | read | 16 |
-| Config | `2df60004-…` | read, write | 6 |
+| Config | `2df60004-…` | read, write | 6 (8 with BMV080 support) |
 | Control point | `2df60005-…` | write | 1–5 |
-| Particles (reserved, BMV080) | `2df60006-…` | read, notify | 20 |
+| Particles (BMV080 firmware only) | `2df60006-…` | read, notify | 20 |
 
 All UUIDs share the base `2df6xxxx-74eb-4f6d-9f8f-0689bcfd88cb`. Byte 0 of Measurement, Status and Config is the protocol version; clients should check it before decoding. Layouts only grow: new fields are appended and existing offsets never move.
 
@@ -49,7 +49,7 @@ Worked example: `01 EF D2 04 40 C0 D0 6A 2E 09 94 11 66 00 89 73 47 02 0A 0F` de
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | u8 | version |
-| 1 | u8 | sensors OK: bit 0 SHT4x, 1 SGP40, 2 SCD41, 3 MAX17048, 4 BMV080 (reserved) |
+| 1 | u8 | sensors OK: bit 0 SHT4x, 1 SGP40, 2 SCD41, 3 MAX17048, 4 BMV080 |
 | 2 | u8 | battery state of charge, %, 0xFF = unknown |
 | 3 | u8 | flags: bit 0 USB power, 1 time synced, 2 sensor rail on |
 | 4 | u32 | uptime, s |
@@ -74,13 +74,27 @@ Write all 6 bytes. A value out of range is rejected with ATT error 0x13 (Value N
 | --- | --- | --- |
 | 0x01 SET_TIME | u32 Unix time, s | sets the clock used for timestamps (5 bytes total) |
 | 0x02 CO2_NOW | none | starts a CO₂ measurement now |
-| 0x03 PM_NOW | none | reserved: starts a particle reading (BMV080 firmware) |
+| 0x03 PM_NOW | none | starts a particle reading now (BMV080 firmware only) |
 
 Errors: 0x80 unknown opcode, 0x0D wrong length.
 
-## Reserved for the BMV080 (not implemented yet)
+## Particles (BMV080 firmware only)
 
-- **Particles** `2df60006-…`, read + notify, 20 bytes, sent when a new reading completes: u8 version, u8 flags (bit 0 PM valid, 1 PM new, 2 obstructed, 3 out of range, 4 warming up, 5 time synced), u16 sequence, u32 timestamp, u16 PM1, u16 PM2.5, u16 PM10 (each 0.1 µg/m³), u16 age (s since the reading completed), u16 period (s between readings, 0 = continuous), u16 reserved.
-- **Config v2**: 8 bytes, version byte 2, adds u16 `pm_interval_s` at offset 6 (0 = off, else 30–3600 s). The firmware will keep accepting 6-byte v1 writes.
-- Status bit 4 = BMV080; control point 0x03 = PM_NOW.
-- Clients should look for the Particles characteristic and hide particle readings when it's missing. These layouts become final once the BMV080 runs on the board.
+Present only in firmware built with BMV080 support (0.6.0 and later, see [bmv080-plan.md](bmv080-plan.md)). Clients should look for the characteristic and hide particle readings when it's missing.
+
+**Particles** `2df60006-…`, read + notify, 20 bytes, notified when a reading completes:
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | u8 | version (1) |
+| 1 | u8 | flags: bit 0 PM valid, 1 PM new (notifications only), 2 obstructed, 3 out of range, 4 warming up (first reading still to come), 5 timestamp is Unix time |
+| 2 | u16 | sequence number (+1 per reading, wraps) |
+| 4 | u32 | time the reading completed, s (as in Measurement) |
+| 8 | u16 | PM1, 0.1 µg/m³ |
+| 10 | u16 | PM2.5, 0.1 µg/m³ |
+| 12 | u16 | PM10, 0.1 µg/m³ |
+| 14 | u16 | age of the reading, s |
+| 16 | u16 | period between readings, s (0 = off) |
+| 18 | u16 | reserved |
+
+**Config v2**: 8 bytes, version byte 2, adds u16 `pm_interval_s` at offset 6 (0 = off, else 30–3600 s, default 300). Reads return v2. 6-byte v1 writes still work and leave the particle interval alone.

@@ -17,6 +17,7 @@
 #include <zephyr/logging/log.h>
 
 #include "aqm_ble_protocol.h"
+#include "pm.h"
 #include "sensors.h"
 #include "sensirion_conv.h"
 #include "gas_index/sensirion_gas_index_algorithm.h"
@@ -92,6 +93,9 @@ void sensors_set_power(bool on)
 		atomic_set(&rail_on, 1);
 		LOG_INF("sensor rail on");
 		k_sem_give(&rail_sem);
+		if (IS_ENABLED(CONFIG_AQM_BMV080)) {
+			pm_rail_on();
+		}
 	} else if (!on) {
 		bool was_on = atomic_get(&rail_on);
 
@@ -536,6 +540,29 @@ static void sampler_thread(void *p1, void *p2, void *p3)
 
 K_THREAD_DEFINE(aqm_sampler, SAMPLER_STACK_SIZE, sampler_thread, NULL, NULL, NULL,
 		SAMPLER_PRIORITY, 0, 0);
+
+/* ---- bus access for pm.c -------------------------------------------------- */
+
+bool sensors_session(uint32_t *session)
+{
+	k_mutex_lock(&bus_lock, K_FOREVER);
+	bool on = atomic_get(&rail_on);
+
+	*session = (uint32_t)atomic_get(&rail_gen);
+	k_mutex_unlock(&bus_lock);
+	return on;
+}
+
+bool sensors_session_alive(uint32_t session)
+{
+	return alive(session);
+}
+
+int sensors_bus_xfer(uint32_t session, const struct i2c_dt_spec *dev, const uint8_t *tx,
+		     size_t tx_len, uint8_t *rx, size_t rx_len)
+{
+	return xfer(session, dev, tx, tx_len, rx, rx_len);
+}
 
 /* ---- API ---------------------------------------------------------------- */
 

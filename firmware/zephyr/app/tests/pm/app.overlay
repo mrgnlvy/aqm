@@ -1,0 +1,18 @@
+/ {
+	pph_vcc: pph-vcc-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "PPH_VCC";
+		enable-gpios = <&gpio0 13 0>;
+		regulator-boot-off;
+	};
+};
+
+&i2c0 {
+	/* labels sensors.c needs; nothing answers at these addresses */
+	max17048: max17048@36 { compatible = "aqm,absent"; reg = <0x36>; };
+	sht4x: sht4x@44 { compatible = "aqm,absent"; reg = <0x44>; };
+	sgp40: sgp40@59 { compatible = "aqm,absent"; reg = <0x59>; };
+	scd41: scd41@62 { compatible = "aqm,absent"; reg = <0x62>; };
+
+	bmv080_emul: bmv080@54 { compatible = "aqm,fake-bmv080"; reg = <0x54>; };
+};
