@@ -21,12 +21,13 @@ import java.util.UUID
 /**
  * A pretend AQM running firmware 0.5.1's GATT rules (ble.c): same layouts,
  * same validation and ATT error codes, and the same quirk of flagging the
- * first notification after subscribing as CO2_NEW.
+ * first notification after subscribing as CO2_NEW. With [bmv080] set it also
+ * follows the reserved BMV080 protocol: Particles, Config v2, Status bit 4, PM_NOW.
  */
 object FakeAqm {
     private fun aqm(n: Int) = UUID.fromString(String.format("2df6%04x-74eb-4f6d-9f8f-0689bcfd88cb", n))
     private fun sig(n: Int) = UUID.fromString(String.format("0000%04x-0000-1000-8000-00805f9b34fb", n))
-    val SVC = aqm(1); val MEAS = aqm(2); val STATUS = aqm(3); val CONFIG = aqm(4); val CTRL = aqm(5)
+    val SVC = aqm(1); val MEAS = aqm(2); val STATUS = aqm(3); val CONFIG = aqm(4); val CTRL = aqm(5); val PM = aqm(6)
     val CCCD = sig(0x2902); val DIS = sig(0x180A); val FW = sig(0x2A26); val BAS = sig(0x180F); val BATT = sig(0x2A19)
 
     // device state
@@ -44,6 +45,15 @@ object FakeAqm {
     var co2Interval = 300
     var unixOffset: Long? = null
     var notifyOn = false
+
+    // BMV080 firmware (planned)
+    var bmv080 = false
+    var pmAnswers = true        // false = characteristic present, no sensor on the connector
+    var pmInterval = 300
+    var pmFlags = 0x10          // warming up
+    var pm25Tenths = 0
+    var pmNotifyOn = false
+    var pmNowRequests = 0
     private var notifyRestart = false
     private var co2NewPending = false
 
@@ -59,6 +69,7 @@ object FakeAqm {
         co2 = 583; co2AgeS = 120; battMv = null; usb = true; measInterval = 1; co2Interval = 300
         unixOffset = null; notifyOn = false; notifyRestart = false; co2NewPending = false
         writes.clear(); co2NowRequests = 0; lastSetTime = null; shadow = null
+        bmv080 = false; pmAnswers = true; pmInterval = 300; pmFlags = 0x10; pm25Tenths = 0; pmNotifyOn = false; pmNowRequests = 0
     }
 
     private fun le16(b: ByteArray, o: Int, v: Int) { b[o] = v.toByte(); b[o + 1] = (v shr 8).toByte() }
@@ -86,7 +97,7 @@ object FakeAqm {
     fun status(): ByteArray {
         val b = ByteArray(16)
         b[0] = 1
-        b[1] = (0x01 or (if (vocRaw != null) 0x02 else 0) or (if (co2 != null) 0x04 else 0)).toByte()
+        b[1] = (0x01 or (if (vocRaw != null) 0x02 else 0) or (if (co2 != null) 0x04 else 0) or (if (bmv080 && pmAnswers) 0x10 else 0)).toByte()
         b[2] = 0xFF.toByte()
         b[3] = ((if (usb) 1 else 0) or (if (unixOffset != null) 2 else 0) or 4).toByte()
         le32(b, 4, uptimeS); le32(b, 8, 1); le16(b, 12, 0)
@@ -94,7 +105,24 @@ object FakeAqm {
         return b
     }
 
-    fun config(): ByteArray = ByteArray(6).also { it[0] = 1; le16(it, 2, measInterval); le16(it, 4, co2Interval) }
+    fun config(): ByteArray = ByteArray(if (bmv080) 8 else 6).also {
+        it[0] = if (bmv080) 2 else 1
+        le16(it, 2, measInterval); le16(it, 4, co2Interval)
+        if (bmv080) le16(it, 6, pmInterval)
+    }
+
+    fun particles(isNew: Boolean): ByteArray = ByteArray(20).also {
+        it[0] = 1; it[1] = (pmFlags or (if (isNew) 0x02 else 0)).toByte()
+        le16(it, 2, seq and 0xFFFF); le32(it, 4, uptimeS + (unixOffset ?: 0))
+        le16(it, 8, pm25Tenths * 3 / 4); le16(it, 10, pm25Tenths); le16(it, 12, pm25Tenths * 3 / 2)
+        le16(it, 16, pmInterval)
+    }
+
+    /** The BMV080 finishes a reading: PM2.5 in 0.1 µg/m³, [flags] = extra flag bits. */
+    fun particleReading(tenths: Int, flags: Int = 0) {
+        pm25Tenths = tenths; pmFlags = 0x01 or flags
+        if (pmNotifyOn) shadow?.notify(PM, particles(true))
+    }
 
     /** Returns ATT status (0 = OK). */
     fun write(uuid: UUID, v: ByteArray): Int {
@@ -102,9 +130,15 @@ object FakeAqm {
         fun u16(o: Int) = (v[o].toInt() and 0xFF) or ((v[o + 1].toInt() and 0xFF) shl 8)
         return when (uuid) {
             CONFIG -> {
-                if (v.size != 6) return 0x0D
+                val v2 = bmv080 && v.size == 8
+                if (v.size != 6 && !v2) return 0x0D
                 val m = u16(2); val c = u16(4)
-                if (v[0].toInt() != 1 || m !in 1..3600 || (c != 0 && c !in 10..3600)) return 0x13
+                if (v2) {
+                    val p = u16(6)
+                    if (p != 0 && p !in 30..3600) return 0x13
+                    pmInterval = p
+                }
+                if (v[0].toInt() != (if (v2) 2 else 1) || m !in 1..3600 || (c != 0 && c !in 10..3600)) return 0x13
                 measInterval = m; co2Interval = c; 0
             }
             CTRL -> when (v.getOrNull(0)?.toInt()) {
@@ -113,6 +147,7 @@ object FakeAqm {
                     lastSetTime = t; unixOffset = t - uptimeS; 0
                 }
                 2 -> if (v.size != 1) 0x0D else { co2NowRequests++; 0 }
+                3 -> if (!bmv080) 0x80 else if (v.size != 1) 0x0D else { pmNowRequests++; 0 }
                 else -> 0x80
             }
             else -> 0x03 // write not permitted
@@ -123,12 +158,14 @@ object FakeAqm {
         MEAS -> measurement(false)
         STATUS -> status()
         CONFIG -> config()
+        PM -> particles(false)
         FW -> "0.5.1+0".toByteArray()
         BATT -> byteArrayOf(0)
         else -> ByteArray(0)
     }
 
     fun onCccd(uuid: UUID, enabled: Boolean) {
+        if (uuid == PM) pmNotifyOn = enabled
         if (uuid == MEAS) {
             notifyOn = enabled
             if (enabled) notifyRestart = true
@@ -156,6 +193,7 @@ object FakeAqm {
             addCharacteristic(ch(STATUS, PROPERTY_READ, PERMISSION_READ))
             addCharacteristic(ch(CONFIG, PROPERTY_READ or PROPERTY_WRITE, PERMISSION_READ or PERMISSION_WRITE))
             addCharacteristic(ch(CTRL, PROPERTY_WRITE, PERMISSION_WRITE))
+            if (bmv080) addCharacteristic(ch(PM, PROPERTY_READ or PROPERTY_NOTIFY, PERMISSION_READ, notify = true))
         }
         val dis = BluetoothGattService(DIS, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
             addCharacteristic(ch(FW, PROPERTY_READ, PERMISSION_READ))

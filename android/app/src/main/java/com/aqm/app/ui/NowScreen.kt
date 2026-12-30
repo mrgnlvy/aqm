@@ -46,6 +46,7 @@ import com.aqm.app.logic.Point
 import com.aqm.app.logic.Progress
 import com.aqm.app.logic.Ratings
 import com.aqm.app.logic.Series
+import com.aqm.app.logic.TempUnit
 import com.aqm.app.logic.Thresholds
 import com.aqm.app.logic.VerdictInput
 import com.aqm.app.logic.Verdicts
@@ -90,14 +91,16 @@ fun NowScreen(
     onBanner: () -> Unit,
     onOpen: (Metric) -> Unit,
     onTab: (Tab) -> Unit,
+    tempUnit: TempUnit = TempUnit.CELSIUS,
 ) {
     val warm = Warmups.of(live, now)
     val m = live.measurement
     val co2Points = remember(history) { Series.of(history, Metric.CO2) }
-    val tempPoints = remember(history) { Series.of(history, Metric.TEMP) }
-    val gap = Series.maxGapMs(Metric.CO2, com.aqm.app.logic.Span.DAY, live.config?.co2IntervalS)
-    val showPm = live.particlesFitted == true
-    val pm25 = live.particles?.takeIf { it.valid }?.pm25
+    val tempPoints = remember(history, tempUnit) { Series.of(history, Metric.TEMP, tempUnit) }
+    val gap = Series.maxGapMs(com.aqm.app.logic.Span.DAY, live.config?.co2IntervalS)
+    val showPm = live.showParticles(now)
+    // While reconnecting, the verdict is labelled "Last reading", so age doesn't matter.
+    val pm25 = if (live.connected) live.currentPm25(now) else live.particles?.takeIf { it.usable }?.pm25
 
     val verdict = Verdicts.of(
         VerdictInput(
@@ -173,14 +176,14 @@ fun NowScreen(
                 Co2Tile(live, warm, now, wallNow, co2Points) { onOpen(Metric.CO2) }
                 if (showPm) {
                     TwoTiles(
-                        { mod -> ParticlesTile(live, warm, mod) { onOpen(Metric.PM25) } },
+                        { mod -> ParticlesTile(live, warm, now, mod) { onOpen(Metric.PM25) } },
                         { mod -> VocTile(live, warm, mod) { onOpen(Metric.VOC) } },
                     )
                 } else {
                     VocTile(live, warm, Modifier.fillMaxWidth()) { onOpen(Metric.VOC) }
                 }
                 TwoTiles(
-                    { mod -> TempTile(live, warm, tempPoints, wallNow, mod) { onOpen(Metric.TEMP) } },
+                    { mod -> TempTile(live, warm, tempPoints, wallNow, tempUnit, mod) { onOpen(Metric.TEMP) } },
                     { mod -> HumidityTile(live, warm, mod) { onOpen(Metric.HUMIDITY) } },
                 )
             }
@@ -311,7 +314,7 @@ private fun Sparkline(points: List<Point>, wallNow: Long, color: Color) {
 }
 
 @Composable
-private fun ParticlesTile(live: LiveState, warm: Warmup, modifier: Modifier, onClick: () -> Unit) {
+private fun ParticlesTile(live: LiveState, warm: Warmup, now: Long, modifier: Modifier, onClick: () -> Unit) {
     val p = live.particles
     val pm25 = p?.pm25
     val w = warm.pm
@@ -321,17 +324,27 @@ private fun ParticlesTile(live: LiveState, warm: Warmup, modifier: Modifier, onC
             Text("Settling", style = ts(15, FontWeight.Bold))
             WarmBar(w.fraction, Modifier.padding(vertical = 4.dp))
             Sub(leftText(w, "About 30 s"))
-        } else if (p == null || pm25 == null) {
+        } else if (p == null || pm25 == null || p.obstructed) {
+            // A blocked opening makes the number meaningless, so don't show or rate it.
             TileHeader("Particles", null)
             BigValue("—", "µg/m³")
-            Sub(if (live.config?.pmIntervalS == 0) "Particle measurement is off" else "No reading yet")
+            Sub(
+                when {
+                    live.pmPending(now) -> "Measuring now…"
+                    p?.obstructed == true -> "Sensor opening blocked?"
+                    live.config?.pmIntervalS == 0 -> "Particle measurement is off"
+                    else -> "No reading yet"
+                },
+            )
         } else {
             val r = Ratings.pm25(pm25)
-            TileHeader("Particles", r.word to r.level)
+            val current = !live.connected || live.currentPm25(now) != null
+            TileHeader("Particles", if (current) r.word to r.level else null)
             BigValue(Verdicts.formatPm(pm25), "µg/m³ PM2.5")
             Sub(
                 when {
-                    p.obstructed -> "Sensor opening blocked?"
+                    live.pmPending(now) -> "Measuring now…"
+                    !current -> "Measured ${Format.ago(live.particlesAgeS(now) ?: 0)}"
                     p.outOfRange -> "Out of the sensor's range"
                     else -> "PM1 ${Verdicts.formatPm(p.pm1 ?: 0.0)} · PM10 ${Verdicts.formatPm(p.pm10 ?: 0.0)}"
                 },
@@ -364,16 +377,16 @@ private fun VocTile(live: LiveState, warm: Warmup, modifier: Modifier, onClick: 
 }
 
 @Composable
-private fun TempTile(live: LiveState, warm: Warmup, points: List<Point>, wallNow: Long, modifier: Modifier, onClick: () -> Unit) {
-    val t = live.measurement?.tempC
+private fun TempTile(live: LiveState, warm: Warmup, points: List<Point>, wallNow: Long, unit: TempUnit, modifier: Modifier, onClick: () -> Unit) {
+    val t = live.measurement?.tempC?.let { unit.fromC(it) }
     AqmCard(modifier, onClick = onClick) {
         TileHeader("Temperature", null)
-        BigValue(t?.let { Format.oneDecimal(it) } ?: "—", "°C")
+        BigValue(t?.let { Format.oneDecimal(it) } ?: "—", unit.symbol)
         val change = Series.changeOverLastHour(points, wallNow)
         Sub(
             when {
                 t == null -> "No reading yet"
-                warm.active -> "Ready"
+                warm.tempSettling -> "Settling, may read high"
                 change != null -> "${Format.signed(change)} in the last hour"
                 else -> "Right now"
             },
@@ -391,9 +404,9 @@ private fun HumidityTile(live: LiveState, warm: Warmup, modifier: Modifier, onCl
             Sub("No reading yet")
         } else {
             val r = Ratings.humidity(rh)
-            TileHeader("Humidity", if (warm.active) null else r.word to r.level)
+            TileHeader("Humidity", if (warm.active || warm.tempSettling) null else r.word to r.level)
             BigValue(Math.round(rh).toString(), "%")
-            Sub(if (warm.active) "Ready" else "Relative humidity")
+            Sub(if (warm.tempSettling) "Settling, may read low" else "Relative humidity")
         }
     }
 }

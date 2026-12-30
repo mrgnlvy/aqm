@@ -247,6 +247,9 @@ data class Particles(
     val outOfRange: Boolean get() = flags and F_OUT_OF_RANGE != 0
     val warmingUp: Boolean get() = flags and F_WARMING_UP != 0
 
+    /** A settled reading taken with a clear opening: safe to rate, record and alert on. */
+    val usable: Boolean get() = valid && !obstructed && !warmingUp
+
     companion object {
         const val LENGTH = 20
         const val F_PM_VALID = 1 shl 0

@@ -55,6 +55,7 @@ import com.aqm.app.logic.Rating
 import com.aqm.app.logic.Ratings
 import com.aqm.app.logic.Series
 import com.aqm.app.logic.Span
+import com.aqm.app.logic.TempUnit
 import com.aqm.app.logic.Verdicts
 import java.util.Locale
 
@@ -75,7 +76,7 @@ private fun explainer(m: Metric) = when (m) {
     )
     Metric.TEMP -> Explainer(
         "About temperature",
-        "Measured on the AQM itself, so in a pocket or in the sun it reads warmer than the room.",
+        "Measured on the AQM itself, so in a pocket or in the sun it reads warmer than the room. It can also read a few degrees high for a while after it's turned on.",
     )
     Metric.HUMIDITY -> Explainer(
         "About humidity",
@@ -83,13 +84,13 @@ private fun explainer(m: Metric) = when (m) {
     )
 }
 
-private fun currentValue(live: LiveState, metric: Metric): Pair<String, Rating?> {
+private fun currentValue(live: LiveState, metric: Metric, temp: TempUnit): Pair<String, Rating?> {
     val m = live.measurement
     return when (metric) {
         Metric.CO2 -> m?.co2Ppm?.let { Format.int(it) to Ratings.co2(it) } ?: ("—" to null)
-        Metric.PM25 -> live.particles?.pm25?.let { Verdicts.formatPm(it) to Ratings.pm25(it) } ?: ("—" to null)
+        Metric.PM25 -> live.particles?.takeIf { it.usable }?.pm25?.let { Verdicts.formatPm(it) to Ratings.pm25(it) } ?: ("—" to null)
         Metric.VOC -> m?.vocIndex?.let { it.toString() to Ratings.voc(it) } ?: ("—" to null)
-        Metric.TEMP -> m?.tempC?.let { Format.oneDecimal(it) to null } ?: ("—" to null)
+        Metric.TEMP -> m?.tempC?.let { Format.oneDecimal(temp.fromC(it)) to null } ?: ("—" to null)
         Metric.HUMIDITY -> m?.humidity?.let { Math.round(it).toString() to Ratings.humidity(it) } ?: ("—" to null)
     }
 }
@@ -108,26 +109,32 @@ fun HistoryScreen(
     onBack: () -> Unit,
     onMeasureCo2: () -> Unit,
     onMeasurePm: () -> Unit,
+    tempUnit: TempUnit = TempUnit.CELSIUS,
 ) {
     val minute = wallNow / 60_000L
-    val co2Interval = live.config?.co2IntervalS
-    val data = remember(history, metric, span, minute, co2Interval) {
-        val all = Series.of(history, metric)
+    val interval = when (metric) {
+        Metric.CO2 -> live.config?.co2IntervalS
+        Metric.PM25 -> live.config?.pmIntervalS ?: live.particles?.periodS
+        else -> null
+    }
+    val data = remember(history, metric, span, minute, interval, tempUnit) {
+        val all = Series.of(history, metric, tempUnit)
         val raw = Series.window(all, wallNow - span.ms, wallNow)
-        val rawGap = Series.maxGapMs(metric, Span.DAY, co2Interval)
+        val rawGap = Series.maxGapMs(Span.DAY, interval)
         val chart = Series.forChart(all, metric, span, wallNow)
         HistoryData(
             chart = chart,
-            spec = Charts.spec(metric, chart),
-            chartGap = if (span == Span.DAY) rawGap else Series.maxGapMs(metric, span, co2Interval),
-            insight = Insights.of(metric, raw, span, wallNow, rawGap),
+            spec = Charts.spec(metric, chart, tempUnit),
+            chartGap = if (span == Span.DAY) rawGap else Series.maxGapMs(span, interval),
+            insight = Insights.of(metric, raw, span, wallNow, rawGap, temp = tempUnit),
             coverageMs = Series.coverage(raw, rawGap),
         )
     }
-    val (value, rating) = currentValue(live, metric)
+    val (value, rating) = currentValue(live, metric, tempUnit)
+    val showPm = live.showParticles(now)
     val metrics = buildList {
         add(Metric.CO2)
-        if (live.particlesFitted == true || history.any { it.pm25 != null }) add(Metric.PM25)
+        if (showPm || history.any { it.pm25 != null }) add(Metric.PM25)
         add(Metric.VOC)
         add(Metric.TEMP)
         add(Metric.HUMIDITY)
@@ -155,7 +162,7 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(value, style = ts(48, FontWeight.ExtraBold, letterSpacing = -1.2, lineHeight = 52.sp), modifier = Modifier.alignByBaseline())
-                Text(metric.unit, style = ts(16, FontWeight.SemiBold, AqmColors.Muted), modifier = Modifier.alignByBaseline())
+                Text(metric.unitIn(tempUnit), style = ts(16, FontWeight.SemiBold, AqmColors.Muted), modifier = Modifier.alignByBaseline())
                 if (rating != null) Pill(rating.word, rating.level, Modifier.alignByBaseline())
             }
             Text(
@@ -215,7 +222,7 @@ fun HistoryScreen(
 
         val action: Pair<String, () -> Unit>? = when {
             metric == Metric.CO2 -> (if (live.co2Pending(now)) "Measuring CO₂…" else "Measure CO₂ now") to onMeasureCo2
-            metric == Metric.PM25 && live.particlesFitted == true ->
+            metric == Metric.PM25 && showPm ->
                 (if (live.pmPending(now)) "Measuring particles…" else "Measure particles now") to onMeasurePm
             else -> null
         }
@@ -257,9 +264,14 @@ private fun subline(live: LiveState, metric: Metric, now: Long): String {
             val p = live.particles
             when {
                 live.particlesFitted != true -> "Particle sensor not fitted"
-                p == null -> "No reading yet"
-                else -> "Measured ${Format.ago((now - live.particlesAt) / 1000 + p.ageS)}" +
-                    if (p.periodS > 0) " · ${Format.every(p.periodS)}" else ""
+                live.pmPending(now) -> "Measuring now…"
+                live.particlesNotDetected(now) -> "Particle sensor not detected"
+                p?.obstructed == true -> "Sensor opening blocked?"
+                p == null || !p.usable -> if (live.config?.pmIntervalS == 0) "Particle measurement is off" else "No reading yet"
+                else -> {
+                    val every = live.config?.pmIntervalS ?: p.periodS
+                    "Measured ${Format.ago(live.particlesAgeS(now) ?: 0)}" + if (every > 0) " · ${Format.every(every)}" else ""
+                }
             }
         }
         else -> "$prefix ${Format.ago((now - live.measurementAt) / 1000)}"

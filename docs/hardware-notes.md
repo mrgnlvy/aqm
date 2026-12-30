@@ -48,7 +48,7 @@ With the switched rail off, an I²C scan finds nothing; with it on, it finds 0x3
 ## First readings (USB power, no battery, no BMV080)
 
 - SHT4x 25.3 °C / 38.6 %RH; SCD41 583 ppm CO₂ (its own 21.8 °C / 45.4 %RH, with Sensirion's default 4 °C offset applied).
-- Both T/RH sensors saw the same air (same absolute humidity within ~5 %). The board runs a few degrees warm, so the SHT4x reads high and its RH low. A temperature offset measured against a reference thermometer is still to do. The firmware reports the SHT4x values.
+- Both T/RH sensors saw the same air (same absolute humidity within ~5 %). The board runs a few degrees warm, so the SHT4x reads high and its RH low. Against a reference thermometer it read 5–6 °F high a minute after start-up and almost equal after 50 minutes, so no fixed offset is applied; the cause of the start-up error isn't known. The firmware reports the SHT4x values.
 - MAX17048 reads 0 V without a cell; recheck with a battery fitted.
 
 ## USB shell

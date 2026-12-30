@@ -1,4 +1,4 @@
-# AQM Android app (v0.1.0)
+# AQM Android app (v0.2.0)
 
 Kotlin + Jetpack Compose app for the AQM keychain, built from the approved
 design mockup. Talks to firmware 0.5.1 over BLE
@@ -11,17 +11,18 @@ protocol v1, so **no reflash is needed**.
 | Find your AQM | Scans for AQMs (by service UUID), shows signal strength, connects. Handles the Bluetooth permission, Bluetooth off and (Android 11 and older) Location off. |
 | Now | Big verdict card ("Air is fresh" / "Getting stuffy" / "Open a window"), tiles for CO₂ (with a 3-hour sparkline), particles, VOCs, temperature and humidity, battery/USB chip. Shows the warm-up state after power-on (CO₂ first reading, "Learning this room" for VOCs). |
 | History | Day / Week chart per metric with the coloured bands, a plain-language summary ("Overnight it reached 1,310 ppm…"), and "Measure CO₂ now". |
-| Device | Firmware, battery, sensor health, how often (live updates, CO₂ interval), alerts, Disconnect. |
+| Device | Firmware, battery, sensor health, how often (live updates, CO₂ and particle intervals), °C or °F, alerts, Disconnect. |
 
 The app remembers the AQM it last connected to and reconnects by itself.
 Disconnect (on the Device screen) forgets it.
 
 ## Install the ready-made APK
 
-`apk/AQM-0.1.0.apk` is a release build (not debuggable, so it runs smoothly). Copy it to the phone and open it
+`apk/AQM-0.2.0.apk` is a release build (not debuggable, so it runs smoothly). Copy it to the phone and open it
 (allow "install unknown apps" for your file manager or browser when Android asks). Android 8.0 or newer.
 
-It's signed with a throwaway debug key from the machine that built it. If you later install a build from your own
+It's signed with a throwaway debug key from the machine that built it, a different one from 0.1.0: uninstall 0.1.0
+first, which also deletes the history it saved on the phone. In the same way, if you later install a build from your own
 Android Studio, uninstall this one first (Android refuses an update signed with a different key).
 
 ## Build and run yourself
@@ -51,23 +52,32 @@ Toolchain: AGP 8.7.3, Gradle 8.11.1, Kotlin 2.1.0, Compose BOM 2024.12.01 (Mater
 
 Everything particle-related appears only when the AQM has the Particles characteristic (`2df60006-…`):
 the Particles tile and history, the "particles high" alert, "Measure particles now", and the particle interval (when Config v2 is present).
-With firmware 0.5.1 none of it shows. The layouts follow the reserved protocol in [docs/ble-protocol.md](../docs/ble-protocol.md); they become final once the BMV080 firmware exists.
+With firmware 0.5.1 none of it shows.
+
+- A reading taken with the opening blocked (or while the sensor settles) isn't shown, rated, saved or alerted on; the tile asks "Sensor opening blocked?".
+- If the firmware has the characteristic but no BMV080 answers within two minutes, the tile hides and Device says "Not detected".
+- A reading much older than its interval no longer counts towards the verdict or alerts.
+ The layouts follow the reserved protocol in [docs/ble-protocol.md](../docs/ble-protocol.md); they become final once the BMV080 firmware exists.
 
 ## What was verified (and what wasn't)
 
 - `gradlew clean assembleDebug assembleRelease test lintDebug` passes: no compiler warnings in the app code, lint 0 errors.
-- 58 tests pass:
-  - 42 unit tests: protocol (including the protocol doc's worked example), ratings, verdicts, warm-up estimation, history, insights, alerts, storage.
+- 73 tests pass:
+  - 48 unit tests: protocol (including the protocol doc's worked example), ratings, verdicts, warm-up estimation, history, insights, alerts, storage, °F conversion.
   - End-to-end (Robolectric): the real app against `FakeAqm`, a pretend AQM following firmware 0.5.1's GATT rules and error codes.
     Scan → connect → setup (clock, firmware, config, status, notifications) → live readings and verdict changes → change the CO₂ interval →
     Measure CO₂ now → link lost and reconnect → Bluetooth off/on → Disconnect, on both the Android 14 and Android 12 Bluetooth APIs.
     Also: a rejected setting shows the firmware's error, and an alert fires once and starts the background service.
-  - A startup smoke test, and 11 screenshots of every screen (checked against the mockup).
+    The BMV080 is covered the same way: `FakeAqm` can also follow the reserved particle protocol (no real BMV080 or firmware for it yet).
+  - A startup smoke test, and 16 screenshots (checked by eye).
 - Not yet run on a real phone with the real AQM. First things to check: connect and reconnect, the warm-up screen after power-on,
   Measure CO₂ now, and an alert with the app in the background.
 
 ## Known limits
 
+- Rev 1 temperature reads high at first: 5-6 °F above a reference thermometer a minute after start-up, almost equal after 50 minutes.
+  For the first 20 minutes (a guess; the curve hasn't been measured) the app says "Settling, may read high". It doesn't change the values,
+  and it can only tell when it saw the AQM start.
 - History only covers time the phone was connected.
 - Android 10 and 11: reconnecting from the background needs background location, which the app doesn't ask for; open the app to reconnect.
 - Only one phone can be connected to the AQM at a time.
@@ -85,7 +95,7 @@ app/src/main/java/com/aqm/app/
   AqmService.kt, Notifier.kt
   ui/                       Compose screens, theme (Manrope, mockup colours), previews
 app/src/test/...            unit tests; ui/ has FakeAqm, end-to-end, smoke and screenshot tests (Robolectric)
-apk/AQM-0.1.0.apk           ready-made release build
+apk/AQM-0.2.0.apk           ready-made release build
 ```
 
 Font: Manrope (SIL Open Font License, see `Manrope-OFL.txt`).

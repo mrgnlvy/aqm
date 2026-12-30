@@ -9,10 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import com.aqm.app.logic.AlertKind
 import com.aqm.app.logic.Format
 import com.aqm.app.logic.Link
 import com.aqm.app.logic.LiveState
+import com.aqm.app.logic.TempUnit
+import com.aqm.app.logic.Verdicts
 
 /** Posts the "Tell me when" alerts. Plain framework APIs (minSdk 26 has channels). */
 class Notifier(private val context: Context) {
@@ -35,7 +38,7 @@ class Notifier(private val context: Context) {
     }
 
     /** The foreground service's ongoing notification: latest readings in one line. */
-    fun status(live: LiveState): Notification {
+    fun status(live: LiveState, temp: TempUnit): Notification {
         val name = live.name ?: "AQM"
         val m = live.measurement
         val text = when {
@@ -43,8 +46,9 @@ class Notifier(private val context: Context) {
             m == null -> "Connected"
             else -> listOfNotNull(
                 m.co2Ppm?.let { "CO₂ ${Format.int(it)} ppm" },
+                live.currentPm25(SystemClock.elapsedRealtime())?.let { "PM2.5 ${Verdicts.formatPm(it)}" },
                 m.vocIndex?.let { "VOCs $it" },
-                m.tempC?.let { "${Format.oneDecimal(it)} °C" },
+                m.tempC?.let { "${Format.oneDecimal(temp.fromC(it))} ${temp.symbol}" },
             ).joinToString(" · ").ifEmpty { "Warming up" }
         }
         return Notification.Builder(context, STATUS_CHANNEL)
@@ -58,9 +62,9 @@ class Notifier(private val context: Context) {
             .build()
     }
 
-    fun updateStatus(live: LiveState) {
+    fun updateStatus(live: LiveState, temp: TempUnit) {
         try {
-            manager?.notify(STATUS_ID, status(live))
+            manager?.notify(STATUS_ID, status(live, temp))
         } catch (_: SecurityException) {
         }
     }

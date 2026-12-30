@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.aqm.app.logic.AlertSettings
 import com.aqm.app.logic.Format
 import com.aqm.app.logic.LiveState
+import com.aqm.app.logic.TempUnit
 import com.aqm.app.logic.Warmups
 import com.aqm.app.protocol.Config
 import com.aqm.app.protocol.Status
@@ -47,6 +48,8 @@ fun DeviceScreen(
     onAlerts: (AlertSettings) -> Unit,
     onDisconnect: () -> Unit,
     onClearHistory: () -> Unit,
+    tempUnit: TempUnit = TempUnit.CELSIUS,
+    onTempUnit: (TempUnit) -> Unit = {},
 ) {
     var pending by remember { mutableStateOf<Config?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -107,19 +110,44 @@ fun DeviceScreen(
                 if (config != null && config.version >= 2) {
                     SettingRow("Particle measurement", divider = false) {
                         Segmented(
-                            listOf(60 to "1 min", 300 to "5 min", 0 to "Off"),
+                            listOf(60 to "1 min", 300 to "5 min", 900 to "15 min", 0 to "Off"),
                             config.pmIntervalS,
                             { v -> change(config.copy(pmIntervalS = v)) },
                             enabled = canEdit,
+                        )
+                        Text(
+                            when (val pm = config.pmIntervalS) {
+                                null -> "Connect to change settings."
+                                0 -> "No particle readings until you turn it back on (or press Measure particles now)."
+                                60, 300, 900 -> "The particle sensor uses the most power, so a longer interval saves the most battery."
+                                else -> "Currently ${Format.every(pm)}."
+                            },
+                            style = ts(12, color = AqmColors.Muted, lineHeight = 17.sp),
                         )
                     }
                 }
             }
             Text(
-                message ?: "The AQM goes back to these defaults (every second, CO₂ every 5 min) each time it's turned on.",
+                message ?: "The AQM goes back to its defaults (every second, CO₂ every 5 min) each time it's turned on.",
                 style = ts(12, color = if (message != null) AqmColors.PoorFg else AqmColors.Muted, lineHeight = 17.sp),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
             )
+
+            SectionLabel("Temperature")
+            Column(
+                Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .background(AqmColors.Card, RoundedCornerShape(20.dp))
+                    .border(1.dp, AqmColors.Line, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Segmented(
+                    listOf(TempUnit.CELSIUS to "Celsius (°C)", TempUnit.FAHRENHEIT to "Fahrenheit (°F)"),
+                    tempUnit,
+                    onTempUnit,
+                )
+            }
 
             SectionLabel("Tell me when")
             Column(
@@ -130,7 +158,7 @@ fun DeviceScreen(
                     .border(1.dp, AqmColors.Line, RoundedCornerShape(20.dp))
                     .padding(horizontal = 18.dp, vertical = 4.dp),
             ) {
-                val pm = live.particlesFitted == true
+                val pm = live.showParticles(now)
                 SwitchRow("CO₂ goes above 1,200 ppm", alerts.co2, { onAlerts(alerts.copy(co2 = it)) }, showDivider = true)
                 if (pm) SwitchRow("Particles go above 35 µg/m³", alerts.pm, { onAlerts(alerts.copy(pm = it)) }, showDivider = true)
                 SwitchRow("Battery is low", alerts.battery, { onAlerts(alerts.copy(battery = it)) }, showDivider = false)
@@ -154,7 +182,7 @@ fun DeviceScreen(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("App $appVersion · protocol v1", style = ts(12, color = AqmColors.Faint))
+                Text("App $appVersion · protocol v${live.config?.version ?: 1}", style = ts(12, color = AqmColors.Faint))
                 Text(
                     if (confirmClear) "Tap again to clear history" else "Clear history",
                     style = ts(12, FontWeight.Bold, if (confirmClear) AqmColors.PoorFg else AqmColors.Primary),
@@ -216,7 +244,14 @@ private fun InfoCard(live: LiveState, now: Long) {
             live.measurement != null && live.measurement.batteryMv == null && live.usbPower -> "None"
             else -> "—"
         }
-        val particles = if (live.particlesFitted == true) sensorText(st, Status.SENSOR_BMV080) else "Not fitted" to AqmColors.Muted
+        val particles = when {
+            live.particlesFitted != true -> "Not fitted" to AqmColors.Muted
+            live.particlesNotDetected(now) -> "Not detected" to AqmColors.Muted
+            live.particles?.obstructed == true -> "Blocked?" to AqmColors.ModerateFg
+            warm.pm != null -> "Warming up" to AqmColors.Muted
+            live.config?.pmIntervalS == 0 -> "Off" to AqmColors.Muted
+            else -> sensorText(st, Status.SENSOR_BMV080)
+        }
         val cells = listOf(
             Triple("Battery", battText, AqmColors.Ink),
             Triple("USB power", if (live.measurement == null && st == null) "—" else if (live.usbPower) "Yes" else "No", AqmColors.Ink),

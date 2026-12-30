@@ -18,6 +18,7 @@ import com.aqm.app.logic.HistoryRow
 import com.aqm.app.logic.Link
 import com.aqm.app.logic.LiveState
 import com.aqm.app.logic.MinuteAggregator
+import com.aqm.app.logic.TempUnit
 import com.aqm.app.logic.Verdicts
 import com.aqm.app.logic.Warmups
 import com.aqm.app.protocol.Config
@@ -62,6 +63,11 @@ class AqmController(private val app: Application) {
 
     private val _alerts = MutableStateFlow(loadAlerts())
     val alerts: StateFlow<AlertSettings> = _alerts
+
+    private val _tempUnit = MutableStateFlow(
+        if (prefs.getBoolean(KEY_FAHRENHEIT, false)) TempUnit.FAHRENHEIT else TempUnit.CELSIUS,
+    )
+    val tempUnit: StateFlow<TempUnit> = _tempUnit
 
     private val store = HistoryStore(File(app.filesDir, "history.csv"))
     private val aggregator = MinuteAggregator()
@@ -138,6 +144,14 @@ class AqmController(private val app: Application) {
         scope.launch { ble.refreshStatus() }
     }
 
+    // ---- display -----------------------------------------------------------
+
+    /** Display only: the AQM and the saved history stay in °C. */
+    fun setTempUnit(u: TempUnit) {
+        _tempUnit.value = u
+        prefs.edit().putBoolean(KEY_FAHRENHEIT, u == TempUnit.FAHRENHEIT).apply()
+    }
+
     // ---- alerts ------------------------------------------------------------
 
     fun setAlerts(a: AlertSettings) {
@@ -194,7 +208,7 @@ class AqmController(private val app: Application) {
         val fired = alertLogic.onReadings(
             _alerts.value,
             co2Ppm = if (warm.co2 == null) m.co2Ppm else null,
-            pm25 = s.particles?.pm25,
+            pm25 = s.currentPm25(SystemClock.elapsedRealtime()),
             batteryPercent = s.batteryPercent,
             usbPower = s.usbPower,
         )
@@ -202,7 +216,7 @@ class AqmController(private val app: Application) {
     }
 
     private fun onParticles(p: Particles) {
-        if (p.isNew && p.pm25 != null && p.ageS <= 10) { // ageS: skip a stale first notification
+        if (p.isNew && p.usable && p.ageS <= 10) { // ageS: skip a stale first notification
             aggregator.add(System.currentTimeMillis(), pm25New = p.pm25)?.let { save(it) }
         }
     }
@@ -247,6 +261,7 @@ class AqmController(private val app: Application) {
     companion object {
         private const val KEY_ADDR = "device_address"
         private const val KEY_NAME = "device_name"
+        private const val KEY_FAHRENHEIT = "temp_fahrenheit"
         private const val KEY_ALERT_CO2 = "alert_co2"
         private const val KEY_ALERT_PM = "alert_pm"
         private const val KEY_ALERT_BATT = "alert_battery"

@@ -219,6 +219,57 @@ class LogicTest {
         assertEquals(78, s.batteryPercent)
     }
 
+    // ---- particles ----------------------------------------------------------
+
+    private fun pm(flags: Int, period: Int = 300) = Particles(1, flags, 1, 0, 3.0, 4.0, 6.0, 0, period)
+
+    @Test
+    fun currentPm25IgnoresBlockedAndOldReadings() {
+        val s = LiveState(particlesFitted = true, particles = pm(Particles.F_PM_VALID), particlesAt = 0)
+        assertEquals(4.0, s.currentPm25(60_000)!!, 0.0)
+        assertNull(s.currentPm25(16 * 60_000L)) // measurement stopped
+        assertEquals(4.0, s.copy(config = Config(2, 1, 300, 3600)).currentPm25(60 * 60_000L)!!, 0.0) // hourly: still current
+        assertNull(s.copy(particles = pm(Particles.F_PM_VALID or Particles.F_OBSTRUCTED)).currentPm25(0))
+        assertNull(s.copy(particles = pm(Particles.F_PM_VALID or Particles.F_WARMING_UP)).currentPm25(0))
+        assertNull(s.copy(particlesFitted = false).currentPm25(0))
+    }
+
+    @Test
+    fun missingBmv080IsNotShown() {
+        val s = LiveState(particlesFitted = true, connectedAt = 0, status = status(4000), particles = pm(0))
+        assertTrue(s.showParticles(119_000))
+        assertFalse(s.showParticles(120_000))
+        assertTrue(s.copy(config = Config(2, 1, 300, 0)).showParticles(120_000)) // off, not missing
+        assertTrue(s.copy(particles = pm(Particles.F_PM_VALID)).showParticles(120_000))
+        assertFalse(LiveState(particlesFitted = false).showParticles(0))
+    }
+
+    // ---- temperature --------------------------------------------------------
+
+    @Test
+    fun tempUnits() {
+        assertEquals(32.0, TempUnit.FAHRENHEIT.fromC(0.0), 1e-9)
+        assertEquals(-40.0, TempUnit.FAHRENHEIT.fromC(-40.0), 1e-9)
+        assertEquals(77.54, TempUnit.FAHRENHEIT.fromC(25.3), 1e-9)
+        assertEquals(25.3, TempUnit.CELSIUS.fromC(25.3), 0.0)
+        assertEquals("°F", Metric.TEMP.unitIn(TempUnit.FAHRENHEIT))
+        assertEquals("ppm", Metric.CO2.unitIn(TempUnit.FAHRENHEIT))
+    }
+
+    @Test
+    fun temperatureSettlesAfterStartup() {
+        var s = Live.connected(LiveState(), false, 0)
+        s = Live.onStatus(s, status(uptime = 60), now = 0)
+        s = Live.onMeasurement(s, meas(), now = 0)
+        assertTrue(Warmups.of(s, 0).tempSettling)
+        assertFalse(Warmups.of(s, 120_000).active) // the other sensors are done...
+        assertTrue(Warmups.of(s, 120_000).tempSettling) // ...the temperature isn't
+        assertFalse(Warmups.of(s, 20 * 60_000L).tempSettling)
+        // On for an unknown time (connected later): no hint
+        s = Live.onStatus(Live.connected(LiveState(), false, 0), status(uptime = 4000), now = 0)
+        assertFalse(Warmups.of(Live.onMeasurement(s, meas(), 0), 0).tempSettling)
+    }
+
     // ---- formatting ---------------------------------------------------------
 
     @Test

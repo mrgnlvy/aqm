@@ -59,7 +59,7 @@ A post-build check (`boards/aqm/check_aqm_image.py`) refuses images linked at th
 
 Scan and connect, a "right now" verdict with warm-up handling, per-sensor tiles, day/week history charts with plain-language summaries, settings and optional alerts that keep working in the background. It is ready for the BMV080: particle tiles and settings appear automatically once the firmware exposes them.
 
-Install `android/apk/AQM-0.1.0.apk` (Android 8.0+), or open `android/` in Android Studio. Details, tests and build notes are in [android/README.md](android/README.md).
+Install `android/apk/AQM-0.2.0.apk` (Android 8.0+), or open `android/` in Android Studio. Details, tests and build notes are in [android/README.md](android/README.md).
 
 ## Status
 

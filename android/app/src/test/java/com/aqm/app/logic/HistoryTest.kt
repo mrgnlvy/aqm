@@ -93,6 +93,31 @@ class HistoryTest {
         assertEquals(50.0, Charts.spec(Metric.PM25, emptyList()).yMax, 0.0)
     }
 
+    @Test
+    fun fahrenheitSeriesChartAndInsight() {
+        val rows = listOf(HistoryRow(0, tempC = 20.0), HistoryRow(60 * min, tempC = 25.0))
+        val f = Series.of(rows, Metric.TEMP, TempUnit.FAHRENHEIT)
+        assertEquals(68.0, f[0].v, 1e-9)
+        assertEquals(77.0, f[1].v, 1e-9)
+        assertEquals(9.0, Series.changeOverLastHour(f, 60 * min)!!, 1e-9) // a difference: no +32
+        val spec = Charts.spec(Metric.TEMP, f, TempUnit.FAHRENHEIT)
+        assertTrue(spec.yMin <= 68.0 && spec.yMax >= 77.0)
+        assertTrue(spec.yTicks.size in 3..7)
+        val empty = Charts.spec(Metric.TEMP, emptyList(), TempUnit.FAHRENHEIT)
+        assertTrue(empty.yMin in 60.0..68.0 && empty.yMax - empty.yMin >= 8)
+        val i = Insights.of(Metric.TEMP, f, Span.DAY, 60 * min, 16 * min, utc, us, TempUnit.FAHRENHEIT)!!
+        assertEquals("Between 68.0 and 77.0 °F", i.title)
+        assertTrue(i.body, i.body.startsWith("The average was 72.5 °F."))
+        assertEquals(45.0, Series.of(listOf(HistoryRow(0, rh = 45.0)), Metric.HUMIDITY, TempUnit.FAHRENHEIT)[0].v, 0.0)
+    }
+
+    @Test
+    fun chartGapFollowsTheInterval() {
+        assertEquals(16 * min, Series.maxGapMs(Span.DAY, null))
+        assertEquals(16 * min, Series.maxGapMs(Span.DAY, 300))
+        assertEquals(150 * min, Series.maxGapMs(Span.DAY, 3600))
+    }
+
     /** The mockup's story: stuffy overnight, peak 1,300, window opened in the morning. */
     @Test
     fun co2InsightOvernight() {

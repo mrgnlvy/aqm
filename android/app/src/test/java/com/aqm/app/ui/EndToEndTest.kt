@@ -199,6 +199,85 @@ class EndToEndTest {
     }
 
     @Test
+    fun bmv080Session() = runBmv080()
+
+    @Test
+    @Config(sdk = [31])
+    fun bmv080SessionOnAndroid12() = runBmv080()
+
+    private fun runBmv080() {
+        FakeAqm.bmv080 = true
+        connectFromFindScreen()
+        FakeAqm.tick(); idle()
+        assertTrue("subscribed to Particles", FakeAqm.pmNotifyOn)
+        assertEquals(true, controller.live.value.particlesFitted)
+        rule.onNodeWithText("Settling").assertExists()
+
+        FakeAqm.particleReading(42); FakeAqm.tick(); idle()
+        rule.onNodeWithText("4.2").assertExists()
+        rule.onNodeWithText("PM1 3.1 · PM10 6.3").assertExists()
+        rule.onNodeWithText("CO₂, particles and VOCs are all in their good range.").assertExists()
+
+        // Particle interval: Config v2 write and read back
+        rule.onNodeWithContentDescription("Device settings").performClick(); idle()
+        rule.onNodeWithText("15 min").performScrollTo().performClick(); repeat(5) { idle(10) }
+        assertEquals(900, FakeAqm.pmInterval)
+        assertEquals(900, controller.live.value.config?.pmIntervalS)
+        rule.onNodeWithText("Particles go above 35 µg/m³").assertExists()
+
+        // Alert on a high reading, but not on one taken through a blocked opening
+        rule.runOnUiThread { controller.setAlerts(com.aqm.app.logic.AlertSettings(co2 = false, pm = true)) }
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        fun alerts() = shadowOf(nm).allNotifications.filter { it.extras.getString(android.app.Notification.EXTRA_TITLE) == "Lots of particles in the air" }
+        FakeAqm.particleReading(900, flags = 0x04); FakeAqm.tick(); idle()
+        assertEquals(0, alerts().size)
+        rule.onNodeWithText("Blocked?").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick(); idle()
+        rule.onNodeWithText("Sensor opening blocked?").assertExists()
+        FakeAqm.particleReading(520); FakeAqm.tick(); idle()
+        assertEquals(1, alerts().size)
+        rule.onNodeWithText("Lots of particles").assertExists()
+
+        // Measure particles now -> control point 0x03, busy until the reading arrives
+        rule.onNodeWithText("Particles").performClick(); idle()
+        rule.onNodeWithText("Measure particles now").performClick(); repeat(3) { idle(10) }
+        assertEquals(1, FakeAqm.pmNowRequests)
+        rule.onNodeWithText("Measuring particles…").assertExists()
+        FakeAqm.particleReading(60); idle()
+        rule.onNodeWithText("Measure particles now").assertIsEnabled()
+    }
+
+    @Test
+    fun bmv080FirmwareWithoutTheSensorHidesParticles() {
+        FakeAqm.bmv080 = true
+        FakeAqm.pmAnswers = false
+        connectFromFindScreen()
+        FakeAqm.tick(); idle()
+        rule.onNodeWithText("Particles").assertExists() // could still be warming up
+        idle(125_000)
+        FakeAqm.tick(); rule.mainClock.advanceTimeBy(1_100); idle() // the screen's one-second tick
+        assertEquals(0, rule.onAllNodesWithText("Particles").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("Device settings").performClick(); idle()
+        rule.onNodeWithText("Not detected").assertExists()
+    }
+
+    @Test
+    fun fahrenheit() {
+        connectFromFindScreen()
+        FakeAqm.tick(); idle()
+        rule.onNodeWithText("25.3").assertExists()
+        rule.onNodeWithContentDescription("Device settings").performClick(); idle()
+        rule.onNodeWithText("Fahrenheit (°F)").performScrollTo().performClick(); idle()
+        rule.onNodeWithContentDescription("Back").performClick(); idle()
+        rule.onNodeWithText("77.5").assertExists()
+        rule.onNodeWithText("°F").assertExists()
+        // Still °C underneath, and the choice survives a restart
+        assertEquals(25.3, controller.live.value.measurement!!.tempC!!, 1e-9)
+        val again = com.aqm.app.AqmController(app)
+        assertEquals(com.aqm.app.logic.TempUnit.FAHRENHEIT, again.tempUnit.value)
+    }
+
+    @Test
     fun rejectedConfigShowsTheFirmwareError() {
         connectFromFindScreen()
         FakeAqm.tick(); idle()

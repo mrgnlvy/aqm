@@ -8,12 +8,23 @@ enum class Level { GOOD, NEUTRAL, MODERATE, POOR }
 
 data class Rating(val level: Level, val word: String)
 
+/** How temperatures are shown. Everything is stored and received in °C. */
+enum class TempUnit(val symbol: String) {
+    CELSIUS("°C"),
+    FAHRENHEIT("°F");
+
+    fun fromC(c: Double): Double = if (this == FAHRENHEIT) c * 9 / 5 + 32 else c
+}
+
 enum class Metric(val title: String, val unit: String) {
     CO2("CO₂", "ppm"),
     PM25("Particles", "µg/m³"),
     VOC("VOCs", "index"),
     TEMP("Temperature", "°C"),
-    HUMIDITY("Humidity", "%"),
+    HUMIDITY("Humidity", "%");
+
+    /** The unit to show next to a value of this metric. */
+    fun unitIn(temp: TempUnit): String = if (this == TEMP) temp.symbol else unit
 }
 
 /** Thresholds shared by tiles, the verdict card, chart bands and alerts. */

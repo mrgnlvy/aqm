@@ -12,6 +12,7 @@ import com.aqm.app.logic.AlertSettings
 import com.aqm.app.logic.HistoryRow
 import com.aqm.app.logic.Metric
 import com.aqm.app.logic.Span
+import com.aqm.app.logic.TempUnit
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,7 +89,33 @@ class ScreenshotTest {
         HistoryScreen(Metric.VOC, {}, Span.DAY, {}, Fake.live.copy(particlesFitted = false), emptyList(), Fake.NOW, Fake.WALL, null, {}, {}, {})
     }
 
+    @Test fun nowFahrenheit() = shot("12_now_fahrenheit") {
+        NowScreen(Fake.live, Fake.history, Fake.NOW, Fake.WALL, true, null, {}, {}, {}, TempUnit.FAHRENHEIT)
+    }
+
+    @Test fun historyTempFahrenheit() = shot("13_history_temp_day_fahrenheit") {
+        HistoryScreen(Metric.TEMP, {}, Span.DAY, {}, Fake.live, Fake.history, Fake.NOW, Fake.WALL, null, {}, {}, {}, TempUnit.FAHRENHEIT)
+    }
+
+    @Test fun historyParticles() = shot("14_history_particles_day") {
+        HistoryScreen(Metric.PM25, {}, Span.DAY, {}, Fake.live, Fake.history, Fake.NOW, Fake.WALL, null, {}, {}, {})
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1400dp-xhdpi")
+    fun deviceBmv080() = shot("15_device_bmv080") {
+        DeviceScreen(
+            Fake.live.copy(config = com.aqm.app.protocol.Config(2, 1, 300, 300)), Fake.NOW, AlertSettings(co2 = true), "0.2.0",
+            {}, { _, _ -> }, {}, {}, {}, TempUnit.FAHRENHEIT, {},
+        )
+    }
+
+    @Test fun nowBlocked() = shot("16_now_particles_blocked") {
+        val p = Fake.live.particles!!
+        NowScreen(Fake.live.copy(particles = p.copy(flags = p.flags or com.aqm.app.protocol.Particles.F_OBSTRUCTED)), Fake.history, Fake.NOW, Fake.WALL, true, null, {}, {}, {})
+    }
+
     @Test fun device() = shot("11_device") {
-        DeviceScreen(Fake.live.copy(particlesFitted = false, particles = null), Fake.NOW, AlertSettings(co2 = true), "0.1.0", {}, { _, _ -> }, {}, {}, {})
+        DeviceScreen(Fake.live.copy(particlesFitted = false, particles = null), Fake.NOW, AlertSettings(co2 = true), "0.2.0", {}, { _, _ -> }, {}, {}, {})
     }
 }

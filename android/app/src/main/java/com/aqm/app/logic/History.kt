@@ -85,12 +85,13 @@ enum class Span(val ms: Long, val bucketMs: Long, val label: String) {
 }
 
 object Series {
-    fun of(rows: List<HistoryRow>, metric: Metric): List<Point> = rows.mapNotNull { r ->
+    /** One metric's points, with temperatures converted to [temp] (rows are always °C). */
+    fun of(rows: List<HistoryRow>, metric: Metric, temp: TempUnit = TempUnit.CELSIUS): List<Point> = rows.mapNotNull { r ->
         val v: Double? = when (metric) {
             Metric.CO2 -> r.co2?.toDouble()
             Metric.PM25 -> r.pm25
             Metric.VOC -> r.voc?.toDouble()
-            Metric.TEMP -> r.tempC
+            Metric.TEMP -> r.tempC?.let { temp.fromC(it) }
             Metric.HUMIDITY -> r.rh
         }
         v?.let { Point(r.tMs, it) }
@@ -172,14 +173,10 @@ object Series {
         return last.v - then.v
     }
 
-    /** Max gap that still counts as continuous, for a metric and span. */
-    fun maxGapMs(metric: Metric, span: Span, co2IntervalS: Int?): Long = when (span) {
+    /** Max gap that still counts as continuous, for a metric measured every [intervalS] (null = not periodic). */
+    fun maxGapMs(span: Span, intervalS: Int?): Long = when (span) {
         Span.WEEK -> 3 * 3_600_000L
-        Span.DAY -> if (metric == Metric.CO2 && co2IntervalS != null && co2IntervalS > 0) {
-            max(16 * 60_000L, (co2IntervalS * 2500L))
-        } else {
-            16 * 60_000L
-        }
+        Span.DAY -> max(16 * 60_000L, (intervalS ?: 0) * 2500L)
     }
 
     /** Points to draw for a span: CO2 and PM keep their own readings over a day, everything else is bucketed. */
@@ -199,7 +196,8 @@ object Charts {
     private fun up(v: Double, step: Double) = ceil(v / step) * step
     private fun down(v: Double, step: Double) = floor(v / step) * step
 
-    fun spec(metric: Metric, points: List<Point>): ChartSpec {
+    /** [points] are in the units shown, so temperatures already in [temp]. */
+    fun spec(metric: Metric, points: List<Point>, temp: TempUnit = TempUnit.CELSIUS): ChartSpec {
         val hi = points.maxOfOrNull { it.v }
         val lo = points.minOfOrNull { it.v }
         return when (metric) {
@@ -241,10 +239,17 @@ object Charts {
                 )
             }
             Metric.TEMP -> {
-                var a = down((lo ?: 20.0) - 0.5, 1.0)
-                var b = up((hi ?: 24.0) + 0.5, 1.0)
-                if (b - a < 4) { val mid = (a + b) / 2; a = floor(mid - 2); b = a + 4 }
-                val step = if (b - a > 12) 4.0 else 2.0
+                val f = temp == TempUnit.FAHRENHEIT
+                val minSpan = if (f) 8.0 else 4.0
+                var a = down((lo ?: temp.fromC(20.0)) - 0.5, 1.0)
+                var b = up((hi ?: temp.fromC(24.0)) + 0.5, 1.0)
+                if (b - a < minSpan) { val mid = (a + b) / 2; a = floor(mid - minSpan / 2); b = a + minSpan }
+                val step = when {
+                    f && b - a > 30 -> 10.0
+                    f && b - a > 12 -> 5.0
+                    !f && b - a > 12 -> 4.0
+                    else -> 2.0
+                }
                 ChartSpec(a, b, emptyList(), generateSequence(up(a, step)) { it + step }.takeWhile { it <= b }.toList(), 0)
             }
             Metric.HUMIDITY -> {
@@ -295,6 +300,7 @@ object Insights {
         maxGapMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
+        temp: TempUnit = TempUnit.CELSIUS,
     ): Insight? {
         if (points.size < 2) return null
         val peak = points.maxByOrNull { it.v }!!
@@ -335,8 +341,8 @@ object Insights {
             Metric.TEMP -> {
                 val avg = points.sumOf { it.v } / points.size
                 Insight(
-                    "Between ${Format.oneDecimal(low.v, locale)} and ${Format.oneDecimal(peak.v, locale)} °C",
-                    "The average was ${Format.oneDecimal(avg, locale)} °C. The AQM measures right where it is, so a pocket or a sunny spot reads warmer.",
+                    "Between ${Format.oneDecimal(low.v, locale)} and ${Format.oneDecimal(peak.v, locale)} ${temp.symbol}",
+                    "The average was ${Format.oneDecimal(avg, locale)} ${temp.symbol}. The AQM measures right where it is, so a pocket or a sunny spot reads warmer.",
                 )
             }
             Metric.HUMIDITY -> {

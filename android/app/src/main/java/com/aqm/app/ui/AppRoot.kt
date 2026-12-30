@@ -49,6 +49,7 @@ fun AppRoot(controller: AqmController, appVersion: String) {
     val saved by controller.saved.collectAsState()
     val history by controller.history.collectAsState()
     val alerts by controller.alerts.collectAsState()
+    val tempUnit by controller.tempUnit.collectAsState()
 
     // One tick a second drives every "… ago" and countdown.
     val now by produceState(SystemClock.elapsedRealtime()) {
@@ -159,6 +160,7 @@ fun AppRoot(controller: AqmController, appVersion: String) {
                         tab = Tab.HISTORY
                     },
                     onTab = { tab = it },
+                    tempUnit = tempUnit,
                 )
                 Tab.HISTORY -> HistoryScreen(
                     metric = metric,
@@ -176,6 +178,7 @@ fun AppRoot(controller: AqmController, appVersion: String) {
                     onBack = { tab = Tab.NOW },
                     onMeasureCo2 = { controller.measureCo2Now { actionMessage = it } },
                     onMeasurePm = { controller.measureParticlesNow { actionMessage = it } },
+                    tempUnit = tempUnit,
                 )
                 Tab.DEVICE -> {
                     LaunchedEffect(Unit) { controller.refreshStatus() }
@@ -200,6 +203,8 @@ fun AppRoot(controller: AqmController, appVersion: String) {
                             tab = Tab.NOW
                         },
                         onClearHistory = { controller.clearHistory() },
+                        tempUnit = tempUnit,
+                        onTempUnit = { controller.setTempUnit(it) },
                     )
                 }
             }

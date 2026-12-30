@@ -30,7 +30,8 @@ class AqmService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as AqmApp
         val notifier = app.controller.notifier
-        val n = notifier.status(app.controller.live.value)
+        val controller = app.controller
+        val n = notifier.status(controller.live.value, controller.tempUnit.value)
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(Notifier.STATUS_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -49,7 +50,7 @@ class AqmService : Service() {
             updates = scope.launch {
                 while (isActive) {
                     delay(15_000) // readings in the notification: a quarter-minute is plenty
-                    notifier.updateStatus(app.controller.live.value)
+                    notifier.updateStatus(controller.live.value, controller.tempUnit.value)
                 }
             }
         }
